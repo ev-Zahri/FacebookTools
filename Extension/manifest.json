@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Facebook Tools Panel",
+  "version": "1.1.0",
+  "description": "Side panel untuk automation tambah teman dan generator template jawaban komentar Facebook.",
+  "permissions": ["sidePanel", "storage", "activeTab", "tabs", "scripting"],
+  "host_permissions": [
+    "https://*.facebook.com/*",
+    "https://integrate.api.nvidia.com/*"
+  ],
+  "action": { "default_title": "Buka Facebook Tools Panel" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.facebook.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

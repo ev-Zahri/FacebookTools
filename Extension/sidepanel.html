@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Facebook Tools</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <main class="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>FB Tools</h1>
+          <div class="status-indicator">
+            <span id="pageDot" class="status-dot"></span>
+            <span id="pageHint" class="status-label">Memeriksa…</span>
+          </div>
+        </div>
+      </div>
+      <button id="btnSettings" class="btn-icon" title="API Settings" aria-label="Settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Settings Box -->
+    <div id="settingsBox" class="settings-box hidden">
+      <div class="settings-header">
+        <span class="settings-title">NVIDIA AI Settings</span>
+        <button id="btnCloseSettings" class="btn-close" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="field">
+        <label for="nvApiKey">API Key</label>
+        <input id="nvApiKey" type="password" placeholder="nvapi-..." autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="nvModel">Model</label>
+        <select id="nvModel">
+          <option value="nvidia/nemotron-3-ultra-550b-a55b">nvidia/nemotron-3-ultra-550b-a55b (Default)</option>
+          <option value="nvidia/llama-3.1-nemotron-70b-instruct">nvidia/llama-3.1-nemotron-70b-instruct (Stabil / Cepat)</option>
+          <option value="meta/llama-3.3-70b-instruct">meta/llama-3.3-70b-instruct</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button id="btnSaveSettings" class="btn primary">Simpan</button>
+      </div>
+      <p id="settingsStatus" class="note"></p>
+    </div>
+
+    <!-- Segmented Navigation -->
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-tab="add-friend">Add Friend</button>
+      <button class="nav-tab" data-tab="reply-comment">Reply Comment</button>
+      <button class="nav-tab" data-tab="auto-comment">Auto Comment</button>
+    </nav>
+
+    <!-- TAB 1: ADD FRIEND -->
+    <section id="view-add-friend" class="tab-view active">
+      <div class="stats-panel">
+        <div class="stat-item">
+          <span id="sent" class="stat-value">0</span>
+          <span class="stat-label">Terkirim</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span id="daily" class="stat-value">0</span>
+          <span class="stat-label">Hari ini</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span id="elapsed" class="stat-value">00:00</span>
+          <span class="stat-label">Durasi</span>
+        </div>
+      </div>
+
+      <div class="progress-track"><div id="bar" class="progress-bar"></div></div>
+      <div id="status" class="status-text">Siap.</div>
+
+      <form id="form" class="panel">
+        <span class="panel-heading">Parameter</span>
+        <div class="field">
+          <label for="maxRequests">Target permintaan</label>
+          <input id="maxRequests" type="number" min="1" value="20" />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="delayMin">Delay min (detik)</label>
+            <input id="delayMin" type="number" min="0.1" step="0.1" value="5" />
+          </div>
+          <div class="field">
+            <label for="delayMax">Delay max (detik)</label>
+            <input id="delayMax" type="number" min="0.1" step="0.1" value="12" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="durationMin">Maksimal durasi sesi (menit, 0 = tanpa batas)</label>
+          <input id="durationMin" type="number" min="0" value="30" />
+        </div>
+        <div class="field">
+          <label for="dailyLimit">Batas harian</label>
+          <input id="dailyLimit" type="number" min="1" value="50" />
+        </div>
+
+        <span class="panel-heading">Jeda Istirahat</span>
+        <div class="field">
+          <label for="breakEvery">Istirahat tiap N aksi (0 = off)</label>
+          <input id="breakEvery" type="number" min="0" value="10" />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="breakMin">Istirahat min (menit)</label>
+            <input id="breakMin" type="number" min="0.1" step="0.1" value="1" />
+          </div>
+          <div class="field">
+            <label for="breakMax">Istirahat max (menit)</label>
+            <input id="breakMax" type="number" min="0.1" step="0.1" value="3" />
+          </div>
+        </div>
+      </form>
+
+      <div class="actions">
+        <button id="startBtn" class="btn primary">Mulai</button>
+        <button id="stopBtn" class="btn secondary" disabled>Berhenti</button>
+      </div>
+      <p class="footnote">Jalankan dengan wajar untuk menjaga keamanan akun Facebook Anda.</p>
+    </section>
+
+    <!-- TAB 2: REPLY COMMENT -->
+    <section id="view-reply-comment" class="tab-view">
+      <!-- Segment 1: Actions -->
+      <div class="panel">
+        <span class="panel-heading">Generate Balasan</span>
+        <div class="actions">
+          <button id="btnGenerateComment" class="btn primary">Generate</button>
+          <button id="btnClearComment" class="btn secondary">Clear</button>
+        </div>
+        <div id="aiStatus" class="status-text">Siap membuat template komentar.</div>
+      </div>
+
+      <!-- Segment 2: Comment List -->
+      <div class="list-section">
+        <span class="panel-heading">Daftar Komentar</span>
+        <div id="commentListContainer" class="comment-container">
+          <div class="empty-state">Belum ada komentar. Klik Generate untuk membuat template.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: AUTO COMMENT -->
+    <section id="view-auto-comment" class="tab-view">
+      <div class="stats-panel">
+        <div class="stat-item">
+          <span id="commentSent" class="stat-value">0</span>
+          <span class="stat-label">Terkirim</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span id="commentDaily" class="stat-value">0</span>
+          <span class="stat-label">Hari ini</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span id="commentElapsed" class="stat-value">00:00</span>
+          <span class="stat-label">Durasi</span>
+        </div>
+      </div>
+
+      <div class="progress-track"><div id="commentBar" class="progress-bar"></div></div>
+      <div id="commentStatusText" class="status-text">Siap.</div>
+
+      <form id="commentForm" class="panel">
+        <span class="panel-heading">Sumber Jawaban AI</span>
+        <div class="field">
+          <label for="commentCategory">Kategori Template</label>
+          <select id="commentCategory">
+            <option value="all">Semua Kategori (Acak)</option>
+            <option value="salam">Salam & Sapaan</option>
+            <option value="tanggapan">Tanggapan Umum</option>
+            <option value="support">Support & Apresiasi</option>
+          </select>
+        </div>
+        <div id="availableTemplatesInfo" class="footnote" style="text-align: left; color: var(--text-muted);">
+          Memeriksa template AI...
+        </div>
+
+        <span class="panel-heading">Parameter</span>
+        <div class="field">
+          <label for="commentMaxRequests">Target komentar</label>
+          <input id="commentMaxRequests" type="number" min="1" value="10" />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="commentDelayMin">Delay min (detik)</label>
+            <input id="commentDelayMin" type="number" min="0.1" step="0.5" value="5" />
+          </div>
+          <div class="field">
+            <label for="commentDelayMax">Delay max (detik)</label>
+            <input id="commentDelayMax" type="number" min="0.1" step="0.5" value="12" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="commentDurationMin">Maksimal durasi sesi (menit, 0 = tanpa batas)</label>
+          <input id="commentDurationMin" type="number" min="0" value="30" />
+        </div>
+        <div class="field">
+          <label for="commentDailyLimit">Batas harian</label>
+          <input id="commentDailyLimit" type="number" min="1" value="30" />
+        </div>
+      </form>
+
+      <div class="actions">
+        <button id="startCommentBtn" class="btn primary">Mulai</button>
+        <button id="stopCommentBtn" class="btn secondary" disabled>Berhenti</button>
+      </div>
+      <p class="footnote">Jawaban komentar diambil otomatis dari template hasil generate AI.</p>
+    </section>
+  </main>
+  <script src="sidepanel.js"></script>
+</body>
+</html>
