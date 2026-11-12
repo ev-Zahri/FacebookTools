@@ -639,3 +639,152 @@ input:disabled, select:disabled, textarea:disabled {
   background-color: #ffffff;
 }
 
+/* Task 8: Backup Settings, Category Config, Availability Badges & Auto Generate */
+.settings-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 0 4px;
+}
+
+.settings-subtitle {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.category-config-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.category-config-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  background: #090a0d;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.category-config-item input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.category-config-name {
+  flex: 1;
+  font-size: 11.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-config-count {
+  width: 48px !important;
+  padding: 3px 5px !important;
+  font-size: 11px !important;
+  text-align: center;
+}
+
+.category-remove-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 3px;
+}
+
+.category-remove-btn:hover {
+  color: var(--danger);
+}
+
+.category-add-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.category-add-row input[type="text"] {
+  flex: 1;
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+.category-add-row input[type="number"] {
+  width: 52px;
+  padding: 5px 6px;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.btn-sm {
+  padding: 5px 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 4px 2px;
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.avail-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 99px;
+  border: 1px solid transparent;
+}
+
+.avail-ok {
+  color: #3fb950;
+  background: rgba(63, 185, 80, 0.12);
+  border-color: rgba(63, 185, 80, 0.35);
+}
+
+.avail-warn {
+  color: #d29922;
+  background: rgba(210, 153, 34, 0.12);
+  border-color: rgba(210, 153, 34, 0.35);
+}
+
+.avail-empty {
+  color: var(--text-muted);
+  background: rgba(139, 148, 158, 0.12);
+  border-color: rgba(139, 148, 158, 0.3);
+}
+
+.comment-card.exhausted {
+  opacity: 0.55;
+}
+
+

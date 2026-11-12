@@ -222,37 +222,75 @@ const aiEndpointInput = $("aiEndpoint");
 const aiModelSelect = $("aiModel");
 const aiModelCustomInput = $("aiModelCustom");
 const aiApiKeyInput = $("aiApiKey");
+const backupAiProviderSelect = $("backupAiProvider");
+const backupSettingsFields = $("backupSettingsFields");
+const fieldBackupCustomEndpoint = $("fieldBackupCustomEndpoint");
+const backupAiEndpointInput = $("backupAiEndpoint");
+const backupAiModelSelect = $("backupAiModel");
+const backupAiModelCustomInput = $("backupAiModelCustom");
+const backupAiApiKeyInput = $("backupAiApiKey");
 const settingsStatus = $("settingsStatus");
 
-function renderModelDropdown(providerKey, selectedModel = "") {
+function renderProviderFields(
+  providerKey,
+  selectedModel,
+  { endpointField, modelSelect, modelCustom, keyInput }
+) {
   const provider = PROVIDER_CONFIG[providerKey] || PROVIDER_CONFIG.nvidia;
 
   if (providerKey === "custom") {
-    fieldCustomEndpoint.classList.remove("hidden");
-    aiModelSelect.classList.add("hidden");
-    aiModelCustomInput.classList.remove("hidden");
-    aiModelCustomInput.value = selectedModel || "";
+    endpointField.classList.remove("hidden");
+    modelSelect.classList.add("hidden");
+    modelCustom.classList.remove("hidden");
+    modelCustom.value = selectedModel || "";
   } else {
-    fieldCustomEndpoint.classList.add("hidden");
-    aiModelSelect.classList.remove("hidden");
-    aiModelCustomInput.classList.add("hidden");
+    endpointField.classList.add("hidden");
+    modelSelect.classList.remove("hidden");
+    modelCustom.classList.add("hidden");
 
-    aiModelSelect.innerHTML = provider.models
+    modelSelect.innerHTML = provider.models
       .map((m) => `<option value="${m.id}">${m.name}</option>`)
       .join("");
 
     if (selectedModel && provider.models.some((m) => m.id === selectedModel)) {
-      aiModelSelect.value = selectedModel;
+      modelSelect.value = selectedModel;
     } else {
-      aiModelSelect.value = provider.defaultModel;
+      modelSelect.value = provider.defaultModel;
     }
   }
 
-  aiApiKeyInput.placeholder = provider.placeholderKey || "API Key...";
+  keyInput.placeholder = provider.placeholderKey || "API Key...";
+}
+
+function renderModelDropdown(providerKey, selectedModel = "") {
+  renderProviderFields(providerKey, selectedModel, {
+    endpointField: fieldCustomEndpoint,
+    modelSelect: aiModelSelect,
+    modelCustom: aiModelCustomInput,
+    keyInput: aiApiKeyInput,
+  });
+}
+
+function renderBackupModelDropdown(providerKey, selectedModel = "") {
+  if (!providerKey) {
+    backupSettingsFields.classList.add("hidden");
+    return;
+  }
+  backupSettingsFields.classList.remove("hidden");
+  renderProviderFields(providerKey, selectedModel, {
+    endpointField: fieldBackupCustomEndpoint,
+    modelSelect: backupAiModelSelect,
+    modelCustom: backupAiModelCustomInput,
+    keyInput: backupAiApiKeyInput,
+  });
 }
 
 aiProviderSelect.addEventListener("change", () => {
   renderModelDropdown(aiProviderSelect.value);
+});
+
+backupAiProviderSelect.addEventListener("change", () => {
+  renderBackupModelDropdown(backupAiProviderSelect.value);
 });
 
 btnSettings.addEventListener("click", () => {
@@ -275,14 +313,29 @@ btnSaveSettings.addEventListener("click", async () => {
     return;
   }
 
+  const backupProvider = backupAiProviderSelect.value;
+  const backupKey = backupAiApiKeyInput.value.trim();
+  const backupEndpoint = backupAiEndpointInput.value.trim();
+  const backupModel =
+    backupProvider === "custom" ? backupAiModelCustomInput.value.trim() : backupAiModelSelect.value;
+
+  if (backupProvider && !backupKey) {
+    settingsStatus.textContent = "Backup API Key tidak boleh kosong jika Backup AI diaktifkan.";
+    settingsStatus.style.color = "var(--danger)";
+    return;
+  }
+
   await chrome.storage.local.set({
     aiProvider: provider,
     aiApiKey: key,
     aiModel: model,
     aiEndpoint: endpoint,
-    // Keep backward compatibility
     nvApiKey: key,
     nvModel: model,
+    backupAiProvider: backupProvider,
+    backupAiApiKey: backupProvider ? backupKey : "",
+    backupAiModel: backupProvider ? backupModel : "",
+    backupAiEndpoint: backupProvider ? backupEndpoint : "",
   });
 
   settingsStatus.textContent = "Pengaturan AI tersimpan.";
@@ -310,29 +363,78 @@ function setAiStatus(msg, isError = false) {
   aiStatus.style.color = isError ? "var(--danger)" : "var(--text-muted)";
 }
 
+const MAX_PASTE_PER_VARIATION = 2;
+
+const DEFAULT_COMMENT_CATEGORIES = [
+  { id: "salam", name: "Salam", enabled: true, count: 5, isDefault: true },
+  { id: "sapaan", name: "Sapaan", enabled: true, count: 5, isDefault: true },
+  { id: "tanggapan_umum", name: "Tanggapan Umum", enabled: true, count: 5, isDefault: true },
+  { id: "support", name: "Support", enabled: false, count: 5, isDefault: true },
+  { id: "apresiasi", name: "Apresiasi", enabled: false, count: 5, isDefault: true },
+  { id: "pertanyaan_balik", name: "Pertanyaan Balik", enabled: false, count: 5, isDefault: true },
+  { id: "humor_ringan", name: "Humor Ringan", enabled: false, count: 5, isDefault: true },
+  { id: "empati_perhatian", name: "Empati & Perhatian", enabled: false, count: 5, isDefault: true },
+  { id: "doa_harapan_baik", name: "Doa & Harapan Baik", enabled: false, count: 5, isDefault: true },
+  { id: "ucapan_terima_kasih", name: "Ucapan Terima Kasih", enabled: false, count: 5, isDefault: true },
+  { id: "penguatan_relasi", name: "Penguatan Relasi", enabled: false, count: 5, isDefault: true },
+  { id: "saran_balik", name: "Saran Balik", enabled: false, count: 5, isDefault: true },
+  { id: "penghargaan_interaksi", name: "Penghargaan Interaksi", enabled: false, count: 5, isDefault: true },
+];
+
+let commentCategories = DEFAULT_COMMENT_CATEGORIES.map((c) => ({ ...c }));
+
+function getActiveCategories() {
+  const active = commentCategories.filter((c) => c.enabled);
+  return active.length ? active : commentCategories.slice(0, 3);
+}
+
+function normalizeSavedCommentsMap(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const out = {};
+  for (const [catId, list] of Object.entries(raw)) {
+    if (!Array.isArray(list)) continue;
+    out[catId] = list
+      .map((item) => {
+        if (typeof item === "string") return { text: item.trim(), usedCount: 0 };
+        if (item && typeof item.text === "string") {
+          return { text: item.text.trim(), usedCount: Number(item.usedCount) || 0 };
+        }
+        return null;
+      })
+      .filter((x) => x && x.text);
+  }
+  return out;
+}
+
 function normalizeResult(obj) {
   if (!obj) return null;
-  const result = { salam: [], tanggapan: [], support: [] };
+  const activeCats = getActiveCategories();
+  const result = {};
+  activeCats.forEach((c) => {
+    result[c.id] = [];
+  });
 
-  function addVal(category, val) {
+  function addVal(catId, val) {
     if (!val) return;
-    const clean = String(val).replace(/^["']|["']$/g, "").trim();
-    if (clean && clean.length > 1 && !result[category].includes(clean)) {
-      result[category].push(clean);
+    const rawText = typeof val === "string" ? val : typeof val?.text === "string" ? val.text : "";
+    const clean = String(rawText).replace(/^["']|["']$/g, "").trim();
+    if (!clean || clean.length <= 1) return;
+    if (!result[catId]) result[catId] = [];
+    if (!result[catId].some((item) => item.text === clean)) {
+      result[catId].push({ text: clean, usedCount: Number(val?.usedCount) || 0 });
     }
   }
 
   function categorizeKey(k) {
-    const lower = String(k).toLowerCase();
-    if (lower.includes("salam") || lower.includes("sapa") || lower.includes("greet") || lower.includes("pembuka") || lower.includes("intro") || lower.includes("welcome")) {
-      return "salam";
+    const lower = String(k).toLowerCase().replace(/[^a-z0-9]/g, "");
+    for (const cat of commentCategories) {
+      const idNorm = cat.id.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const nameNorm = cat.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (lower === idNorm || lower === nameNorm || lower.includes(idNorm) || idNorm.includes(lower)) {
+        return cat.id;
+      }
     }
-    if (lower.includes("tanggapan") || lower.includes("respon") || lower.includes("umum") || lower.includes("reply") || lower.includes("comment") || lower.includes("feedback")) {
-      return "tanggapan";
-    }
-    if (lower.includes("support") || lower.includes("dukung") || lower.includes("apresiasi") || lower.includes("semangat") || lower.includes("closing") || lower.includes("penutup") || lower.includes("appreciat")) {
-      return "support";
-    }
+    if (lower.includes("tanggapan") || lower.includes("respon")) return "tanggapan_umum";
     return null;
   }
 
@@ -340,11 +442,13 @@ function normalizeResult(obj) {
     if (!node) return;
 
     if (Array.isArray(node)) {
-      if (!parentCat && node.length >= 3 && node.every((x) => typeof x === "string")) {
-        const chunk = Math.ceil(node.length / 3);
-        node.slice(0, chunk).forEach((s) => addVal("salam", s));
-        node.slice(chunk, chunk * 2).forEach((s) => addVal("tanggapan", s));
-        node.slice(chunk * 2).forEach((s) => addVal("support", s));
+      if (!parentCat && node.length >= 2 && node.every((x) => typeof x === "string")) {
+        let cursor = 0;
+        activeCats.forEach((cat) => {
+          const cnt = Math.max(1, Number(cat.count) || 5);
+          node.slice(cursor, cursor + cnt).forEach((s) => addVal(cat.id, s));
+          cursor += cnt;
+        });
         return;
       }
       for (const item of node) {
@@ -369,10 +473,8 @@ function normalizeResult(obj) {
 
   walk(obj);
 
-  if (result.salam.length || result.tanggapan.length || result.support.length) {
-    return result;
-  }
-  return null;
+  const total = Object.values(result).reduce((sum, arr) => sum + arr.length, 0);
+  return total > 0 ? result : null;
 }
 
 function tryParseWithRepairs(str) {
@@ -449,19 +551,21 @@ function tryParseWithRepairs(str) {
 
 function extractCategoriesFromPlainText(text) {
   if (!text || typeof text !== "string") return null;
-  const result = { salam: [], tanggapan: [], support: [] };
+  const activeCats = getActiveCategories();
+  const result = {};
+  activeCats.forEach((c) => {
+    result[c.id] = [];
+  });
   let currentCategory = null;
 
   function categorizeKey(k) {
-    const lower = String(k).toLowerCase();
-    if (lower.includes("salam") || lower.includes("sapa") || lower.includes("greet") || lower.includes("pembuka") || lower.includes("intro") || lower.includes("welcome")) {
-      return "salam";
-    }
-    if (lower.includes("tanggapan") || lower.includes("respon") || lower.includes("umum") || lower.includes("reply") || lower.includes("comment") || lower.includes("feedback")) {
-      return "tanggapan";
-    }
-    if (lower.includes("support") || lower.includes("dukung") || lower.includes("apresiasi") || lower.includes("semangat") || lower.includes("closing") || lower.includes("penutup") || lower.includes("appreciat")) {
-      return "support";
+    const lower = String(k).toLowerCase().replace(/[^a-z0-9]/g, "");
+    for (const cat of commentCategories) {
+      const idNorm = cat.id.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const nameNorm = cat.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (lower === idNorm || lower === nameNorm || lower.includes(idNorm) || lower.includes(nameNorm)) {
+        return cat.id;
+      }
     }
     return null;
   }
@@ -472,8 +576,9 @@ function extractCategoriesFromPlainText(text) {
     if (!line) continue;
 
     const foundCat = categorizeKey(line);
-    if (foundCat && (line.includes(":") || line.includes("#") || line.includes("*") || line.length < 35)) {
+    if (foundCat && (line.includes(":") || line.includes("#") || line.includes("*") || line.length < 40)) {
       currentCategory = foundCat;
+      if (!result[currentCategory]) result[currentCategory] = [];
       continue;
     }
 
@@ -485,17 +590,15 @@ function extractCategoriesFromPlainText(text) {
         .trim();
 
       if (clean && clean.length > 2 && !clean.startsWith("{") && !clean.startsWith("}") && !clean.startsWith("[") && !clean.startsWith("]")) {
-        if (!result[currentCategory].includes(clean)) {
-          result[currentCategory].push(clean);
+        if (!result[currentCategory].some((x) => x.text === clean)) {
+          result[currentCategory].push({ text: clean, usedCount: 0 });
         }
       }
     }
   }
 
-  if (result.salam.length || result.tanggapan.length || result.support.length) {
-    return result;
-  }
-  return null;
+  const total = Object.values(result).reduce((sum, arr) => sum + arr.length, 0);
+  return total > 0 ? result : null;
 }
 
 function parseJsonFromText(rawText) {
@@ -559,11 +662,14 @@ function parseJsonFromText(rawText) {
     .filter((s) => s.length > 3 && !s.includes("{") && !s.includes("}"));
 
   if (allQuotes.length >= 3) {
-    const quoteRes = { salam: [], tanggapan: [], support: [] };
-    const chunk = Math.ceil(allQuotes.length / 3);
-    quoteRes.salam = allQuotes.slice(0, chunk);
-    quoteRes.tanggapan = allQuotes.slice(chunk, chunk * 2);
-    quoteRes.support = allQuotes.slice(chunk * 2);
+    const activeCats = getActiveCategories();
+    const quoteRes = {};
+    let cursor = 0;
+    activeCats.forEach((cat) => {
+      const cnt = Math.max(1, Number(cat.count) || 5);
+      quoteRes[cat.id] = allQuotes.slice(cursor, cursor + cnt).map((text) => ({ text, usedCount: 0 }));
+      cursor += cnt;
+    });
     return quoteRes;
   }
 
@@ -572,8 +678,17 @@ function parseJsonFromText(rawText) {
   throw new Error(`Format respons AI tidak memuat JSON yang valid. Teks yang diterima: "${snippet}..."`);
 }
 
-function renderCommentList(data) {
-  if (!data || (!data.salam?.length && !data.tanggapan?.length && !data.support?.length)) {
+function getCategoryTitle(catId) {
+  const found = commentCategories.find((c) => c.id === catId);
+  if (found) return found.name;
+  return catId.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function renderCommentList(rawData) {
+  const data = normalizeSavedCommentsMap(rawData);
+  const catIds = Object.keys(data).filter((k) => Array.isArray(data[k]) && data[k].length > 0);
+
+  if (!catIds.length) {
     commentListContainer.innerHTML = `
       <div class="empty-state">
         Belum ada komentar. Klik Generate untuk membuat template.
@@ -581,30 +696,38 @@ function renderCommentList(data) {
     return;
   }
 
-  const categories = [
-    { key: "salam", title: "Salam" },
-    { key: "tanggapan", title: "Tanggapan Umum" },
-    { key: "support", title: "Support & Apresiasi" },
+  // Order by commentCategories order first, then any extra keys
+  const orderedIds = [
+    ...commentCategories.map((c) => c.id).filter((id) => catIds.includes(id)),
+    ...catIds.filter((id) => !commentCategories.some((c) => c.id === id)),
   ];
 
   let html = "";
-  categories.forEach((cat) => {
-    const list = data[cat.key] || [];
+  orderedIds.forEach((catId) => {
+    const list = data[catId] || [];
     if (!list.length) return;
+    const availCount = list.filter((item) => (item.usedCount || 0) < MAX_PASTE_PER_VARIATION).length;
 
     html += `
       <div class="category-group">
         <div class="category-header">
-          <span class="category-tag">${cat.title}</span>
-          <span class="category-count">${list.length}</span>
+          <span class="category-tag">${escapeHtml(getCategoryTitle(catId))}</span>
+          <span class="category-count">${availCount}/${list.length} siap</span>
         </div>`;
 
-    list.forEach((itemText) => {
-      const sanitized = itemText.replace(/"/g, "&quot;");
+    list.forEach((item) => {
+      const used = Number(item.usedCount) || 0;
+      const remaining = Math.max(0, MAX_PASTE_PER_VARIATION - used);
+      const badgeClass = remaining === 2 ? "avail-ok" : remaining === 1 ? "avail-warn" : "avail-empty";
+      const badgeLabel = remaining > 0 ? `${remaining}/${MAX_PASTE_PER_VARIATION}` : "0/2 Habis";
+      const cardClass = remaining === 0 ? "comment-card exhausted" : "comment-card";
+      const sanitized = escapeHtml(item.text);
+
       html += `
-        <div class="comment-card">
-          <div class="comment-text">${itemText}</div>
+        <div class="${cardClass}">
+          <div class="comment-text">${sanitized}</div>
           <div class="comment-footer">
+            <span class="avail-badge ${badgeClass}" title="Sisa kesempatan paste">${badgeLabel}</span>
             <button class="btn-copy" data-copy="${sanitized}">Salin</button>
           </div>
         </div>`;
@@ -635,146 +758,175 @@ function renderCommentList(data) {
   });
 }
 
-const AI_COMMENT_PROMPT = `Anda adalah asisten pembuat template balasan komentar Facebook berbahasa Indonesia.
-TUGAS:
-Buatkan 15 variasi balasan komentar Facebook yang unik, ramah, santun, dan natural dalam format JSON terstruktur seperti contoh berikut:
+// Category & Variation Configuration UI
+const categoryToggleHeader = $("categoryToggleHeader");
+const btnToggleCategories = $("btnToggleCategories");
+const categoryConfigBox = $("categoryConfigBox");
+const categoryConfigList = $("categoryConfigList");
+const newCategoryNameInput = $("newCategoryName");
+const newCategoryCountInput = $("newCategoryCount");
+const btnAddCategory = $("btnAddCategory");
+const btnResetCategories = $("btnResetCategories");
 
-{
-  "salam": [
-    "xxxx",
-    "xxxx",
-    "xxxx",
-    "xxxx",
-    "xxxx"
-  ],
-  "tanggapan": [
-    "xxxx",
-    "xxxx",
-    "xxxx",
-    "xxxx",
-    "xxxx"
-  ],
-  "support": [
-    "xxxx",
-    "xxxx",
-    "xxxx",
-    "xxxx",
-    "xxxx"
-  ]
+function toggleCategorySection() {
+  if (!categoryConfigBox) return;
+  const isHidden = categoryConfigBox.classList.toggle("hidden");
+  if (btnToggleCategories) btnToggleCategories.textContent = isHidden ? "Buka ▾" : "Tutup ▴";
 }
 
+if (categoryToggleHeader) categoryToggleHeader.addEventListener("click", toggleCategorySection);
+if (btnToggleCategories) {
+  btnToggleCategories.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleCategorySection();
+  });
+}
+
+function renderCommentCategoryDropdown(savedComments = null) {
+  const select = $("commentCategory");
+  if (!select) return;
+  const prevVal = select.value || "all";
+  const savedKeys = savedComments ? Object.keys(savedComments).filter((k) => savedComments[k]?.length) : [];
+
+  const visibleCats = commentCategories.filter((c) => c.enabled || savedKeys.includes(c.id));
+  const extraCats = savedKeys
+    .filter((k) => !commentCategories.some((c) => c.id === k))
+    .map((k) => ({ id: k, name: getCategoryTitle(k) }));
+
+  const options = ['<option value="all">Semua Kategori (Acak)</option>'];
+  [...visibleCats, ...extraCats].forEach((c) => {
+    options.push(`<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`);
+  });
+
+  select.innerHTML = options.join("");
+  if ([...select.options].some((opt) => opt.value === prevVal)) {
+    select.value = prevVal;
+  } else {
+    select.value = "all";
+  }
+}
+
+async function persistCategories() {
+  await chrome.storage.local.set({ commentCategories });
+  const { savedComments } = await chrome.storage.local.get("savedComments");
+  renderCommentCategoryDropdown(savedComments);
+}
+
+function renderCategoryConfigUI() {
+  if (!categoryConfigList) return;
+  categoryConfigList.innerHTML = "";
+
+  commentCategories.forEach((cat, idx) => {
+    const row = document.createElement("div");
+    row.className = "category-config-item";
+
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = !!cat.enabled;
+    chk.onchange = async () => {
+      cat.enabled = chk.checked;
+      await persistCategories();
+    };
+
+    const label = document.createElement("span");
+    label.className = "category-config-name";
+    label.textContent = cat.name;
+    label.title = cat.name;
+
+    const countInput = document.createElement("input");
+    countInput.type = "number";
+    countInput.min = "1";
+    countInput.max = "20";
+    countInput.className = "category-config-count";
+    countInput.value = cat.count || 5;
+    countInput.title = "Jumlah variasi";
+    countInput.onchange = async () => {
+      cat.count = Math.max(1, Math.min(20, parseInt(countInput.value, 10) || 5));
+      countInput.value = cat.count;
+      await persistCategories();
+    };
+
+    row.appendChild(chk);
+    row.appendChild(label);
+    row.appendChild(countInput);
+
+    if (!cat.isDefault) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "category-remove-btn";
+      delBtn.textContent = "×";
+      delBtn.title = "Hapus kategori custom";
+      delBtn.onclick = async () => {
+        commentCategories.splice(idx, 1);
+        renderCategoryConfigUI();
+        await persistCategories();
+      };
+      row.appendChild(delBtn);
+    }
+
+    categoryConfigList.appendChild(row);
+  });
+}
+
+if (btnAddCategory) {
+  btnAddCategory.addEventListener("click", async () => {
+    const rawName = (newCategoryNameInput?.value || "").trim();
+    const countVal = Math.max(1, Math.min(20, parseInt(newCategoryCountInput?.value, 10) || 5));
+    if (!rawName) return;
+
+    const baseId = rawName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "custom";
+    let id = baseId;
+    let suffix = 2;
+    while (commentCategories.some((c) => c.id === id)) {
+      id = `${baseId}_${suffix++}`;
+    }
+
+    commentCategories.push({ id, name: rawName, enabled: true, count: countVal, isDefault: false });
+    if (newCategoryNameInput) newCategoryNameInput.value = "";
+    renderCategoryConfigUI();
+    await persistCategories();
+    setAiStatus(`Kategori "${rawName}" (${countVal} variasi) ditambahkan.`);
+  });
+}
+
+if (btnResetCategories) {
+  btnResetCategories.addEventListener("click", async () => {
+    commentCategories = DEFAULT_COMMENT_CATEGORIES.map((c) => ({ ...c }));
+    renderCategoryConfigUI();
+    await persistCategories();
+    setAiStatus("Kategori dikembalikan ke pengaturan default (3 teratas aktif).");
+  });
+}
+
+function buildDynamicPrompt() {
+  const activeCats = getActiveCategories();
+  const totalCount = activeCats.reduce((sum, c) => sum + (Number(c.count) || 5), 0);
+  const exampleObj = {};
+  const countRules = [];
+
+  activeCats.forEach((cat) => {
+    const cnt = Math.max(1, Number(cat.count) || 5);
+    exampleObj[cat.id] = Array.from({ length: cnt }, (_, i) => `variasi ${cat.name} ${i + 1}`);
+    countRules.push(`- "${cat.id}" (${cat.name}): TEPAT ${cnt} item`);
+  });
+
+  return `Anda adalah asisten pembuat template balasan komentar Facebook berbahasa Indonesia.
+TUGAS:
+Buatkan total ${totalCount} variasi balasan komentar Facebook yang unik, ramah, santun, dan natural dalam format JSON terstruktur seperti contoh berikut:
+
+${JSON.stringify(exampleObj, null, 2)}
+
 ATURAN WAJIB:
-1. Setiap kali generate, HASIL HARUS BERBEDA. Jangan mengulang frasa, pola kalimat, atau kombinasi kata yang sama dengan hasil sebelumnya. Gunakan variasi kosakata, gaya bahasa, dan struktur kalimat yang beragam.
-2. Setiap elemen (salam, tanggapan, support) WAJIB berisi TEPAT 5 item, dan setiap item harus berupa KALIMAT LENGKAP yang cukup panjang (minimal 8–15 kata), bukan frasa pendek.
-3. Gunakan campuran gaya: formal, semi-formal, santai akrab, hangat, dan sedikit humor sopan — agar terasa natural dan tidak monoton.
-4. Sesuaikan konteks balasan komentar Facebook: sapaan pembuka, respons terhadap komentar, dan dukungan/ajakan interaksi lanjutan.
-5. Variasikan sapaan (Halo, Hai, Selamat pagi/siang/sore/malam, Salam hangat, Kak, teman, sahabat, dll).
-6. Variasikan tanggapan (terima kasih, apresiasi pendapat, respons positif, pengakuan, ajakan diskusi).
-7. Variasikan support (doa/ harapan baik, ajakan follow/ mampir lagi, apresiasi dukungan, penutup hangat).
-8. Pastikan semua kalimat menggunakan bahasa Indonesia yang baku, santun, dan mudah dipahami.
-9. Acak urutan variasi setiap generate agar tidak berpola sama.
+1. Setiap kali generate, HASIL HARUS BERBEDA. Jangan mengulang frasa, pola kalimat, atau kombinasi kata yang sama dengan hasil sebelumnya.
+2. Jumlah item per kategori WAJIB sesuai:
+${countRules.join("\n")}
+3. Setiap item harus berupa KALIMAT LENGKAP yang cukup panjang (minimal 6-15 kata), bukan frasa terlalu pendek.
+4. Gunakan campuran gaya bahasa Indonesia yang santun, akrab, hangat, dan tidak terkesan bot/spam.
+5. Acak urutan variasi setiap generate agar tidak berpola sama.
 
 PENTING:
 - Keluarkan HANYA teks JSON murni yang valid tanpa tambahan teks pengantar atau penutup.
-- Jangan sertakan tanda kutip di luar struktur JSON.
-- Pastikan JSON dapat di-parse tanpa error.
-`;
-
-async function callAI(provider = "nvidia", apiKey, modelName, customEndpoint = "", retryCount = 0) {
-  let endpoint = customEndpoint;
-  if (!endpoint) {
-    endpoint = PROVIDER_CONFIG[provider]?.endpoint || "https://integrate.api.nvidia.com/v1/chat/completions";
-  }
-
-  try {
-    const payload = {
-      model: modelName,
-      messages: [
-        {
-          role: "system",
-          content: "You are a JSON-only generator assistant. Output strictly a raw JSON object with keys: salam, tanggapan, support. Do not include markdown code fences, think tags, or conversational text. Output must start with { and end with }."
-        },
-        { role: "user", content: AI_COMMENT_PROMPT }
-      ],
-      temperature: 0.6,
-      top_p: 0.9,
-      max_tokens: 2048,
-      stream: false,
-    };
-
-    if (provider === "openai" || provider === "deepseek") {
-      payload.response_format = { type: "json_object" };
-    }
-
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey.trim()}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      let errMsg = `HTTP ${response.status}`;
-      try {
-        const errData = await response.json();
-        if (typeof errData.error === "string") {
-          errMsg = errData.error;
-        } else if (errData.error?.message) {
-          errMsg = errData.error.message;
-        } else if (errData.detail) {
-          errMsg = typeof errData.detail === "string" ? errData.detail : JSON.stringify(errData.detail);
-        } else if (errData.message) {
-          errMsg = errData.message;
-        }
-      } catch (_) {}
-
-      if (response.status === 429) {
-        throw new Error("API Limit / Kuota habis (HTTP 429). Silakan gunakan 'Input Manual' di bawah atau ganti model di Pengaturan (⚙️).");
-      }
-      if (response.status === 401) {
-        throw new Error("API Key tidak valid (HTTP 401). Periksa kembali API Key Anda di Pengaturan (⚙️).");
-      }
-
-      if ((response.status === 503 || errMsg.toLowerCase().includes("overloaded")) && retryCount < 2) {
-        setAiStatus(`Server AI sibuk, mencoba ulang (${retryCount + 1}/2)...`);
-        await new Promise((r) => setTimeout(r, 2000 * (retryCount + 1)));
-        return callAI(provider, apiKey, modelName, customEndpoint, retryCount + 1);
-      }
-
-      throw new Error(errMsg);
-    }
-
-    const json = await response.json();
-    console.log("[AI API Response]", json);
-
-    const choice = json.choices?.[0];
-    let rawContent = "";
-    if (choice) {
-      if (typeof choice.message?.content === "string" && choice.message.content.trim()) {
-        rawContent = choice.message.content;
-      } else if (typeof choice.message?.reasoning_content === "string" && choice.message.reasoning_content.trim()) {
-        rawContent = choice.message.reasoning_content;
-      } else if (typeof choice.text === "string" && choice.text.trim()) {
-        rawContent = choice.text;
-      } else if (typeof choice.delta?.content === "string" && choice.delta.content.trim()) {
-        rawContent = choice.delta.content;
-      }
-    }
-
-    if (!rawContent || !rawContent.trim()) {
-      const finishReason = choice?.finish_reason || "unknown";
-      throw new Error(`Respons model kosong (finish_reason: "${finishReason}"). Coba gunakan fitur 'Input Manual' di bawah atau ganti model di Pengaturan (⚙️).`);
-    }
-
-    return parseJsonFromText(rawContent);
-  } catch (err) {
-    if (err.message.includes("Failed to fetch")) {
-      throw new Error("Koneksi jaringan gagal. Periksa koneksi internet Anda.");
-    }
-    throw err;
-  }
+- Pastikan JSON dapat di-parse tanpa error.`;
 }
 
 // Manual Fallback Elements
@@ -803,7 +955,7 @@ if (btnToggleManual) {
 if (btnCopyPrompt) {
   btnCopyPrompt.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(AI_COMMENT_PROMPT);
+      await navigator.clipboard.writeText(buildDynamicPrompt());
       const originalText = btnCopyPrompt.textContent;
       btnCopyPrompt.textContent = "✓ Prompt Tersalin!";
       btnCopyPrompt.style.color = "var(--success)";
@@ -832,10 +984,10 @@ if (btnConvertManual) {
       const result = parseJsonFromText(rawInput);
       await chrome.storage.local.set({ savedComments: result });
       renderCommentList(result);
+      renderCommentCategoryDropdown(result);
       updateTemplateBadge();
 
-      const totalItems =
-        (result.salam?.length || 0) + (result.tanggapan?.length || 0) + (result.support?.length || 0);
+      const totalItems = Object.values(result).reduce((sum, arr) => sum + (arr?.length || 0), 0);
       setAiStatus(`Berhasil! ${totalItems} komentar siap digunakan.`);
       manualAiInput.value = "";
     } catch (err) {
@@ -847,22 +999,8 @@ if (btnConvertManual) {
 }
 
 btnGenerateComment.addEventListener("click", async () => {
-  const settings = await chrome.storage.local.get([
-    "aiProvider",
-    "aiApiKey",
-    "aiModel",
-    "aiEndpoint",
-    "nvApiKey",
-    "nvModel",
-  ]);
-
-  const provider = settings.aiProvider || "nvidia";
+  const settings = await chrome.storage.local.get(["aiApiKey", "nvApiKey"]);
   const apiKey = settings.aiApiKey || settings.nvApiKey || "";
-  const model =
-    settings.aiModel ||
-    settings.nvModel ||
-    (PROVIDER_CONFIG[provider]?.defaultModel || "gpt-4o-mini");
-  const endpoint = settings.aiEndpoint || "";
 
   if (!apiKey || !apiKey.trim()) {
     setAiStatus("API Key belum diisi. Buka menu pengaturan (ikon gear) atau gunakan Input Manual.", true);
@@ -873,16 +1011,25 @@ btnGenerateComment.addEventListener("click", async () => {
   try {
     btnGenerateComment.disabled = true;
     btnClearComment.disabled = true;
-    setAiStatus(`Menghubungi AI (${model.split("/").pop() || model})...`);
+    setAiStatus("Menghubungi AI (maks 3x retry + backup jika diatur)...");
 
-    const result = await callAI(provider, apiKey, model, endpoint);
-    await chrome.storage.local.set({ savedComments: result });
-    renderCommentList(result);
+    const res = await chrome.runtime.sendMessage({
+      type: "generateComments",
+      useBackupOnFail: true,
+      maxRetries: 3,
+    });
+
+    if (!res?.ok) {
+      throw new Error(res?.error || "Gagal menghubungi AI.");
+    }
+
+    renderCommentList(res.savedComments);
+    renderCommentCategoryDropdown(res.savedComments);
     updateTemplateBadge();
-    setAiStatus("Selesai. Komentar berhasil digenerate!");
+    const totalItems = Object.values(res.savedComments || {}).reduce((s, a) => s + (a?.length || 0), 0);
+    setAiStatus(`Selesai (${res.providerLabel}: ${res.provider}). ${totalItems} variasi siap dipakai!`);
   } catch (error) {
     setAiStatus(`Gagal: ${error.message}`, true);
-    // Auto open manual fallback if API failed
     if (manualAiContent) {
       manualAiContent.classList.remove("hidden");
       if (btnToggleManual) btnToggleManual.textContent = "Tutup ▴";
@@ -896,6 +1043,7 @@ btnGenerateComment.addEventListener("click", async () => {
 btnClearComment.addEventListener("click", async () => {
   await chrome.storage.local.remove("savedComments");
   renderCommentList(null);
+  renderCommentCategoryDropdown(null);
   updateTemplateBadge();
   setAiStatus("Daftar komentar dibersihkan.");
 });
@@ -909,17 +1057,35 @@ let currentComment = null;
 
 async function updateTemplateBadge() {
   const { savedComments } = await chrome.storage.local.get("savedComments");
-  const salamCount = savedComments?.salam?.length || 0;
-  const tanggapanCount = savedComments?.tanggapan?.length || 0;
-  const supportCount = savedComments?.support?.length || 0;
-  const total = salamCount + tanggapanCount + supportCount;
+  const normalized = normalizeSavedCommentsMap(savedComments);
+  const selectedCat = $("commentCategory")?.value || "all";
+  const keys = selectedCat === "all" ? Object.keys(normalized) : [selectedCat];
+
+  let totalVariations = 0;
+  let availVariations = 0;
+  let remainingSlots = 0;
+
+  keys.forEach((catId) => {
+    const list = normalized[catId] || [];
+    totalVariations += list.length;
+    list.forEach((item) => {
+      const rem = Math.max(0, MAX_PASTE_PER_VARIATION - (Number(item.usedCount) || 0));
+      if (rem > 0) {
+        availVariations++;
+        remainingSlots += rem;
+      }
+    });
+  });
 
   const infoEl = $("availableTemplatesInfo");
   if (!infoEl) return;
 
-  if (total > 0) {
-    infoEl.textContent = `Tersedia ${total} template AI (${salamCount} Salam, ${tanggapanCount} Tanggapan, ${supportCount} Support).`;
-    infoEl.style.color = "var(--text-muted)";
+  if (availVariations > 0) {
+    infoEl.textContent = `Siap: ${availVariations}/${totalVariations} variasi (${remainingSlots} sisa paste).`;
+    infoEl.style.color = availVariations <= 3 ? "#d29922" : "var(--text-muted)";
+  } else if (totalVariations > 0) {
+    infoEl.textContent = `Semua variasi (${totalVariations}) sudah mencapai batas pakai 2x. Generate ulang di Reply Comment.`;
+    infoEl.style.color = "var(--danger)";
   } else {
     infoEl.textContent = `Belum ada template AI. Silakan generate di tab "Reply Comment" terlebih dahulu.`;
     infoEl.style.color = "var(--danger)";
@@ -934,6 +1100,7 @@ function readCommentConfig() {
     durationMin: parseFloat($("commentDurationMin").value) || 30,
     dailyLimit: parseFloat($("commentDailyLimit").value) || 30,
     category: $("commentCategory").value || "all",
+    autoGenerate: !!$("commentAutoGenerate")?.checked,
   };
   if (c.delayMax < c.delayMin) c.delayMax = c.delayMin;
   return c;
@@ -954,19 +1121,22 @@ function renderCommentAutomation() {
   $("stopCommentBtn").disabled = !currentComment.running;
   COMMENT_FIELDS.forEach((f) => ($(f).disabled = currentComment.running));
   $("commentCategory").disabled = currentComment.running;
+  if ($("commentAutoGenerate")) $("commentAutoGenerate").disabled = currentComment.running;
 }
 
 async function getTemplatesForCategory(category) {
   const { savedComments } = await chrome.storage.local.get("savedComments");
-  if (!savedComments) return [];
-  if (category === "salam") return savedComments.salam || [];
-  if (category === "tanggapan") return savedComments.tanggapan || [];
-  if (category === "support") return savedComments.support || [];
-  return [
-    ...(savedComments.salam || []),
-    ...(savedComments.tanggapan || []),
-    ...(savedComments.support || []),
-  ];
+  const normalized = normalizeSavedCommentsMap(savedComments);
+  const keys = category && category !== "all" ? [category] : Object.keys(normalized);
+  const available = [];
+  keys.forEach((catId) => {
+    (normalized[catId] || []).forEach((item) => {
+      if ((item.usedCount || 0) < MAX_PASTE_PER_VARIATION) {
+        available.push(item.text);
+      }
+    });
+  });
+  return available;
 }
 
 $("startCommentBtn").onclick = async () => {
@@ -974,13 +1144,14 @@ $("startCommentBtn").onclick = async () => {
   const templates = await getTemplatesForCategory(config.category);
 
   if (!templates.length) {
-    $("commentStatusText").textContent = "Gagal: Belum ada template AI. Generate di tab Reply Comment dulu!";
+    $("commentStatusText").textContent =
+      "Gagal: Tidak ada variasi tersedia (semua sudah 2x pakai atau kosong). Generate AI dulu!";
     $("commentStatusText").style.color = "var(--danger)";
     return;
   }
 
   chrome.storage.local.set({ commentConfig: config });
-  await send({ type: "startComment", config: { ...config, templates } });
+  await send({ type: "startComment", config });
   setTimeout(refresh, 300);
 };
 
@@ -993,6 +1164,22 @@ $("commentCategory").onchange = () => {
   updateTemplateBadge();
 };
 
+if ($("commentAutoGenerate")) {
+  $("commentAutoGenerate").onchange = () => {
+    chrome.storage.local.set({ commentConfig: readCommentConfig() });
+  };
+}
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+  if (changes.savedComments) {
+    const newVal = changes.savedComments.newValue || null;
+    renderCommentList(newVal);
+    renderCommentCategoryDropdown(newVal);
+    updateTemplateBadge();
+  }
+});
+
 // ==========================================
 // 6. INITIALIZATION
 // ==========================================
@@ -1001,12 +1188,17 @@ $("commentCategory").onchange = () => {
   const {
     config,
     commentConfig,
+    commentCategories: storedCategories,
     aiProvider,
     aiApiKey,
     aiModel,
     aiEndpoint,
     nvApiKey,
     nvModel,
+    backupAiProvider,
+    backupAiApiKey,
+    backupAiModel,
+    backupAiEndpoint,
     savedComments,
     blockMedia,
     activeNavTab,
@@ -1014,17 +1206,32 @@ $("commentCategory").onchange = () => {
   } = await chrome.storage.local.get([
     "config",
     "commentConfig",
+    "commentCategories",
     "aiProvider",
     "aiApiKey",
     "aiModel",
     "aiEndpoint",
     "nvApiKey",
     "nvModel",
+    "backupAiProvider",
+    "backupAiApiKey",
+    "backupAiModel",
+    "backupAiEndpoint",
     "savedComments",
     "blockMedia",
     "activeNavTab",
     "manualAiOpen",
   ]);
+
+  if (Array.isArray(storedCategories) && storedCategories.length) {
+    commentCategories = storedCategories;
+  } else {
+    commentCategories = DEFAULT_COMMENT_CATEGORIES.map((c) => ({ ...c }));
+    await chrome.storage.local.set({ commentCategories });
+  }
+
+  renderCategoryConfigUI();
+  renderCommentCategoryDropdown(savedComments || null);
 
   if (config) FIELDS.forEach((f) => config[f] !== undefined && ($(f).value = config[f]));
   if (commentConfig) {
@@ -1033,7 +1240,12 @@ $("commentCategory").onchange = () => {
     if (commentConfig.delayMax !== undefined) $("commentDelayMax").value = commentConfig.delayMax;
     if (commentConfig.durationMin !== undefined) $("commentDurationMin").value = commentConfig.durationMin;
     if (commentConfig.dailyLimit !== undefined) $("commentDailyLimit").value = commentConfig.dailyLimit;
-    if (commentConfig.category !== undefined) $("commentCategory").value = commentConfig.category;
+    if (commentConfig.category !== undefined && [...$("commentCategory").options].some((o) => o.value === commentConfig.category)) {
+      $("commentCategory").value = commentConfig.category;
+    }
+    if (commentConfig.autoGenerate !== undefined && $("commentAutoGenerate")) {
+      $("commentAutoGenerate").checked = !!commentConfig.autoGenerate;
+    }
   }
 
   renderMediaBlockerUI(!!blockMedia);
@@ -1050,6 +1262,12 @@ $("commentCategory").onchange = () => {
   const activeKey = aiApiKey || nvApiKey || "";
   if (activeKey) aiApiKeyInput.value = activeKey;
   if (aiEndpoint) aiEndpointInput.value = aiEndpoint;
+
+  const activeBackupProvider = backupAiProvider || "";
+  backupAiProviderSelect.value = activeBackupProvider;
+  renderBackupModelDropdown(activeBackupProvider, backupAiModel || "");
+  if (backupAiApiKey) backupAiApiKeyInput.value = backupAiApiKey;
+  if (backupAiEndpoint) backupAiEndpointInput.value = backupAiEndpoint;
 
   if (savedComments) renderCommentList(savedComments);
   await updateTemplateBadge();

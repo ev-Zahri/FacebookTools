@@ -460,7 +460,7 @@ function ImportTab({ products, workerState, onRefresh }) {
             <input
               value={folderPath}
               onChange={(e) => setFolderPath(e.target.value)}
-              placeholder="C:\Users\ramad\Downloads"
+              placeholder="D:\Code Programs\Tech Stack\FacebookTools\Data"
             />
           </div>
           <button type="submit" className="btn primary" disabled={scanning}>

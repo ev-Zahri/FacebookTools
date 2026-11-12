@@ -60,6 +60,35 @@
         <label for="aiApiKey">API Key</label>
         <input id="aiApiKey" type="password" placeholder="Masukkan API Key..." autocomplete="off" />
       </div>
+
+      <div class="settings-divider"></div>
+      <div class="settings-subtitle">Backup AI Provider (Fallback Auto Generate)</div>
+      <div class="field">
+        <label for="backupAiProvider">Layanan AI Cadangan</label>
+        <select id="backupAiProvider">
+          <option value="">Tidak Aktif</option>
+          <option value="openai">OpenAI (ChatGPT)</option>
+          <option value="deepseek">DeepSeek AI</option>
+          <option value="nvidia">NVIDIA NIM (Free Trial)</option>
+          <option value="custom">Custom / OpenRouter</option>
+        </select>
+      </div>
+      <div id="backupSettingsFields" class="hidden">
+        <div id="fieldBackupCustomEndpoint" class="field hidden">
+          <label for="backupAiEndpoint">Backup API Endpoint</label>
+          <input id="backupAiEndpoint" type="text" placeholder="https://api.openai.com/v1/chat/completions" />
+        </div>
+        <div class="field">
+          <label for="backupAiModel">Backup Model</label>
+          <select id="backupAiModel"></select>
+          <input id="backupAiModelCustom" type="text" class="hidden" placeholder="Nama model cadangan..." style="margin-top: 5px;" />
+        </div>
+        <div class="field">
+          <label for="backupAiApiKey">Backup API Key</label>
+          <input id="backupAiApiKey" type="password" placeholder="Masukkan Backup API Key..." autocomplete="off" />
+        </div>
+      </div>
+
       <div class="actions">
         <button id="btnSaveSettings" class="btn primary">Simpan</button>
       </div>
@@ -167,6 +196,25 @@
         </div>
         <div id="aiStatus" class="status-text">Siap membuat template komentar.</div>
 
+        <!-- Category & Variation Config Card -->
+        <div class="manual-ai-box">
+          <div id="categoryToggleHeader" class="manual-ai-header">
+            <span class="manual-ai-title">Kategori &amp; Jumlah Variasi</span>
+            <button id="btnToggleCategories" class="btn-text" type="button">Buka ▾</button>
+          </div>
+          <div id="categoryConfigBox" class="manual-ai-content hidden">
+            <div id="categoryConfigList" class="category-config-list"></div>
+            <div class="category-add-row">
+              <input id="newCategoryName" type="text" placeholder="Nama kategori baru..." />
+              <input id="newCategoryCount" type="number" min="1" max="20" value="5" title="Jumlah variasi" />
+              <button id="btnAddCategory" class="btn secondary btn-sm" type="button">+ Tambah</button>
+            </div>
+            <div class="actions" style="justify-content: flex-end;">
+              <button id="btnResetCategories" class="btn-text" type="button">Reset Default</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Manual Fallback Card -->
         <div class="manual-ai-box">
           <div id="manualAiToggleHeader" class="manual-ai-header">
@@ -230,14 +278,16 @@
           <label for="commentCategory">Kategori Template</label>
           <select id="commentCategory">
             <option value="all">Semua Kategori (Acak)</option>
-            <option value="salam">Salam & Sapaan</option>
-            <option value="tanggapan">Tanggapan Umum</option>
-            <option value="support">Support & Apresiasi</option>
           </select>
         </div>
         <div id="availableTemplatesInfo" class="footnote" style="text-align: left; color: var(--text-muted);">
           Memeriksa template AI...
         </div>
+
+        <label class="checkbox-row" for="commentAutoGenerate">
+          <input id="commentAutoGenerate" type="checkbox" />
+          <span>Auto Generate saat sisa &le; 3 variasi (&le; 6x paste)</span>
+        </label>
 
         <span class="panel-heading">Parameter</span>
         <div class="field">

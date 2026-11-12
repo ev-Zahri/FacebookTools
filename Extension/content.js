@@ -298,6 +298,46 @@
     }
   }
 
+  const MAX_PASTE_PER_VARIATION = 2;
+  const AUTO_GEN_TRIGGER_VARIATIONS = 3;
+
+  function getMatchingPool(savedComments, category) {
+    if (!savedComments || typeof savedComments !== "object") return [];
+    const keys = category && category !== "all" ? [category] : Object.keys(savedComments);
+    const pool = [];
+    for (const catId of keys) {
+      const list = savedComments[catId];
+      if (!Array.isArray(list)) continue;
+      for (let i = 0; i < list.length; i++) {
+        const entry = typeof list[i] === "string" ? { text: list[i], usedCount: 0 } : list[i];
+        if (!entry || !entry.text) continue;
+        list[i] = entry;
+        if ((entry.usedCount || 0) < MAX_PASTE_PER_VARIATION) {
+          pool.push({ catId, idx: i, item: entry });
+        }
+      }
+    }
+    return pool;
+  }
+
+  async function pickAndConsumeVariation(category) {
+    const { savedComments } = await chrome.storage.local.get("savedComments");
+    const pool = getMatchingPool(savedComments, category);
+    if (!pool.length) {
+      return { chosenText: null, remainingVariations: 0 };
+    }
+
+    const fresh = pool.filter((p) => (p.item.usedCount || 0) === 0);
+    const candidates = fresh.length ? fresh : pool;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+
+    picked.item.usedCount = (picked.item.usedCount || 0) + 1;
+    await chrome.storage.local.set({ savedComments });
+
+    const remainingVariations = getMatchingPool(savedComments, category).length;
+    return { chosenText: picked.item.text, remainingVariations };
+  }
+
   async function runAutoComment(cfg) {
     commentConfig = cfg;
     const id = ++commentRunId;
@@ -309,12 +349,39 @@
     });
     publishComment("Memulai auto comment…");
 
-    const templates = cfg.templates || [];
-    if (!templates.length) {
-      return stopComment("done", "Gagal: Tidak ada template komentar yang tersedia.");
+    const { savedComments: initialSaved } = await chrome.storage.local.get("savedComments");
+    if (!getMatchingPool(initialSaved, commentConfig.category).length) {
+      return stopComment("done", "Gagal: Tidak ada variasi komentar yang tersedia (semua sudah 2x pakai atau kosong).");
     }
 
     let emptyScrolls = 0;
+    let autoGenPromise = null;
+    let lastAutoGenError = null;
+
+    const triggerAutoGenerate = (remainingVariations) => {
+      if (!commentConfig.autoGenerate || autoGenPromise) return;
+      if (remainingVariations > AUTO_GEN_TRIGGER_VARIATIONS) return;
+
+      publishComment(`Sisa ${remainingVariations} variasi, memicu Auto Generate AI…`);
+      autoGenPromise = chrome.runtime
+        .sendMessage({ type: "autoGenerateComments" })
+        .then((res) => {
+          if (!res?.ok) {
+            throw new Error(res?.error || "Auto Generate gagal.");
+          }
+          lastAutoGenError = null;
+          publishComment("Auto Generate selesai! Variasi baru siap digunakan.");
+          return res;
+        })
+        .catch((err) => {
+          lastAutoGenError = err?.message || "Auto Generate gagal.";
+          publishComment(`Auto Generate gagal: ${lastAutoGenError}`);
+          return null;
+        })
+        .finally(() => {
+          autoGenPromise = null;
+        });
+    };
 
     while (commentState.running && id === commentRunId) {
       const daily = await getDailyComments();
@@ -367,7 +434,28 @@
         continue;
       }
 
-      const chosenTemplate = templates[Math.floor(Math.random() * templates.length)];
+      let pick = await pickAndConsumeVariation(commentConfig.category);
+      if (!pick.chosenText && commentConfig.autoGenerate) {
+        if (!autoGenPromise) triggerAutoGenerate(0);
+        if (autoGenPromise) {
+          publishComment("Menunggu Auto Generate AI selesai…");
+          await autoGenPromise;
+          if (id !== commentRunId || !commentState.running) return;
+          pick = await pickAndConsumeVariation(commentConfig.category);
+        }
+      }
+
+      if (!pick.chosenText) {
+        await closeCommentSection();
+        const reason = lastAutoGenError
+          ? `Berhenti: ${lastAutoGenError}`
+          : "Selesai: Semua variasi komentar sudah mencapai batas pakai (2x).";
+        return stopComment("done", reason);
+      }
+
+      triggerAutoGenerate(pick.remainingVariations);
+
+      const chosenTemplate = pick.chosenText;
       publishComment(`Mengetik: "${chosenTemplate.slice(0, 25)}..."`);
 
       await typeIntoLexical(inputEl, chosenTemplate);
