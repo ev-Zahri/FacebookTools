@@ -35,25 +35,47 @@
     <!-- Settings Box -->
     <div id="settingsBox" class="settings-box hidden">
       <div class="settings-header">
-        <span class="settings-title">NVIDIA AI Settings</span>
+        <span class="settings-title">AI Provider & Model Settings</span>
         <button id="btnCloseSettings" class="btn-close" aria-label="Tutup">&times;</button>
       </div>
       <div class="field">
-        <label for="nvApiKey">API Key</label>
-        <input id="nvApiKey" type="password" placeholder="nvapi-..." autocomplete="off" />
+        <label for="aiProvider">Layanan AI</label>
+        <select id="aiProvider">
+          <option value="nvidia">NVIDIA NIM (Free Trial)</option>
+          <option value="openai">OpenAI (ChatGPT)</option>
+          <option value="deepseek">DeepSeek AI</option>
+          <option value="custom">Custom / OpenRouter</option>
+        </select>
+      </div>
+      <div id="fieldCustomEndpoint" class="field hidden">
+        <label for="aiEndpoint">API Endpoint</label>
+        <input id="aiEndpoint" type="text" placeholder="https://api.openai.com/v1/chat/completions" />
       </div>
       <div class="field">
-        <label for="nvModel">Model</label>
-        <select id="nvModel">
-          <option value="nvidia/nemotron-3-ultra-550b-a55b">nvidia/nemotron-3-ultra-550b-a55b (Default)</option>
-          <option value="nvidia/llama-3.1-nemotron-70b-instruct">nvidia/llama-3.1-nemotron-70b-instruct (Stabil / Cepat)</option>
-          <option value="meta/llama-3.3-70b-instruct">meta/llama-3.3-70b-instruct</option>
-        </select>
+        <label for="aiModel">Model</label>
+        <select id="aiModel"></select>
+        <input id="aiModelCustom" type="text" class="hidden" placeholder="Nama model (misal: deepseek-chat)" style="margin-top: 5px;" />
+      </div>
+      <div class="field">
+        <label for="aiApiKey">API Key</label>
+        <input id="aiApiKey" type="password" placeholder="Masukkan API Key..." autocomplete="off" />
       </div>
       <div class="actions">
         <button id="btnSaveSettings" class="btn primary">Simpan</button>
       </div>
       <p id="settingsStatus" class="note"></p>
+    </div>
+
+    <!-- Media Blocker Quick Bar -->
+    <div id="mediaBlockerBar" class="media-blocker-bar">
+      <div class="media-blocker-info">
+        <span class="media-blocker-title">Block Image & Video</span>
+        <span id="mediaBlockerHint" class="media-blocker-sub">Nonaktif · Media dimuat normal</span>
+      </div>
+      <label class="switch" title="Aktifkan/Nonaktifkan blokir gambar & video di Facebook">
+        <input id="toggleBlockMedia" type="checkbox" />
+        <span class="slider"></span>
+      </label>
     </div>
 
     <!-- Segmented Navigation -->
@@ -140,17 +162,42 @@
       <div class="panel">
         <span class="panel-heading">Generate Balasan</span>
         <div class="actions">
-          <button id="btnGenerateComment" class="btn primary">Generate</button>
+          <button id="btnGenerateComment" class="btn primary">Generate AI</button>
           <button id="btnClearComment" class="btn secondary">Clear</button>
         </div>
         <div id="aiStatus" class="status-text">Siap membuat template komentar.</div>
+
+        <!-- Manual Fallback Card -->
+        <div class="manual-ai-box">
+          <div id="manualAiToggleHeader" class="manual-ai-header">
+            <span class="manual-ai-title">API Limit / Bermasalah? Input Manual</span>
+            <button id="btnToggleManual" class="btn-text" type="button">Buka ▾</button>
+          </div>
+          <div id="manualAiContent" class="manual-ai-content hidden">
+            <p class="footnote" style="text-align: left; margin-bottom: 4px;">
+              1. Klik tombol di bawah untuk menyalin prompt standar.<br/>
+              2. Buka web AI (ChatGPT / DeepSeek / Claude / dll) lalu paste prompt.<br/>
+              3. Paste hasil respons AI di kotak bawah lalu klik Konversi.
+            </p>
+            <div class="actions" style="margin-bottom: 4px;">
+              <button id="btnCopyPrompt" class="btn secondary" type="button">📋 Salin Prompt AI</button>
+            </div>
+            <div class="field">
+              <label for="manualAiInput">Paste Respons AI (JSON / Teks)</label>
+              <textarea id="manualAiInput" rows="4" placeholder="Tempelkan hasil respons AI dari ChatGPT, DeepSeek, Claude, dll di sini..."></textarea>
+            </div>
+            <div class="actions">
+              <button id="btnConvertManual" class="btn primary" type="button">⚡ Konversi ke Daftar Komentar</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Segment 2: Comment List -->
       <div class="list-section">
         <span class="panel-heading">Daftar Komentar</span>
         <div id="commentListContainer" class="comment-container">
-          <div class="empty-state">Belum ada komentar. Klik Generate untuk membuat template.</div>
+          <div class="empty-state">Belum ada komentar. Klik Generate AI atau gunakan Input Manual untuk membuat template.</div>
         </div>
       </div>
     </section>

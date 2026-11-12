@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Metadata Extractor</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <main class="app">
+    <!-- Minimalist 1-Line Header -->
+    <header class="header">
+      <div class="brand">
+        <span id="pageDot" class="status-dot"></span>
+        <div class="brand-text">
+          <h1>Metadata Extractor</h1>
+          <span id="pageHint" class="status-label">Memeriksa…</span>
+        </div>
+      </div>
+      <button id="btnSettings" class="btn-icon" title="Pengaturan Penyimpanan & Format" aria-label="Settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+        </svg>
+      </button>
+    </header>
+
+    <!-- Settings Panel -->
+    <section id="settingsBox" class="card hidden">
+      <div class="card-head">
+        <span class="card-title">Pengaturan Simpan</span>
+        <button id="btnCloseSettings" class="btn-ghost" aria-label="Tutup">&times;</button>
+      </div>
+
+      <div class="field">
+        <label>Lokasi Folder Disk (D:\... / Custom)</label>
+        <div id="savedDirLabel" class="path-pill">Downloads Chrome (Default)</div>
+        <div class="row" style="margin-top: 4px;">
+          <button id="btnPickFolder" class="btn secondary sm" type="button" style="flex: 1;">📁 Pilih Folder Disk</button>
+          <button id="btnResetFolder" class="btn ghost sm" type="button">Reset</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Format File Output</label>
+        <div class="segmented" id="formatToggle">
+          <button type="button" class="seg-btn active" data-format="original">Original (Folder)</button>
+          <button type="button" class="seg-btn" data-format="zip">ZIP (Arsip)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Method + Extract Bar -->
+    <section class="card">
+      <div class="segmented" id="extractModeToggle">
+        <button type="button" class="seg-btn active" data-mode="single">Single Extract</button>
+        <button type="button" class="seg-btn" data-mode="multiple">Multiple Extract</button>
+      </div>
+
+      <div id="multipleQueueBar" class="queue-bar hidden">
+        <span id="multipleQueueInfo">Antrean: 0 produk · 0 ulasan · 0 media</span>
+        <div class="row" style="gap: 4px;">
+          <button id="btnSaveMultipleOnly" class="btn primary sm hidden" type="button">📥 Simpan</button>
+          <button id="btnClearQueue" class="btn ghost sm" type="button">Reset</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <select id="platformMethod" style="flex: 1;">
+          <option value="auto">Auto-Detect</option>
+          <option value="shopee">Shopee</option>
+          <option value="tokopedia">Tokopedia</option>
+          <option value="generic">Web Umum</option>
+        </select>
+        <button id="btnScrape" class="btn primary" type="button">Ekstrak</button>
+      </div>
+
+      <div class="row" style="justify-content: space-between;">
+        <label for="htmlFileInput" class="btn ghost sm" style="cursor: pointer;">📁 Import HTML</label>
+        <input type="file" id="htmlFileInput" accept=".html,.htm" multiple style="display: none;" />
+        <div class="metrics-inline">
+          <span><b id="reviewCount">0</b> Ulasan</span>
+          <span class="sep">·</span>
+          <span><b id="imageCount">0</b> Media</span>
+          <span class="sep">·</span>
+          <span id="statusBadge">Siap</span>
+        </div>
+        <button id="btnClear" class="btn ghost sm" type="button">Clear</button>
+      </div>
+
+      <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+      <div id="statusText" class="status-text">Buka Shopee, Tokopedia, atau halaman web lain lalu klik Ekstrak.</div>
+    </section>
+
+    <!-- Extracted Metadata & Save -->
+    <section id="metadataPanel" class="card hidden">
+      <div class="card-head">
+        <span class="card-title">Metadata</span>
+        <span id="detectedPlatformBadge" class="badge">auto</span>
+      </div>
+      <div class="field">
+        <label for="productName">Judul / Nama Konten</label>
+        <input id="productName" type="text" placeholder="Judul..." />
+      </div>
+      <div class="field">
+        <label for="productDesc">Deskripsi</label>
+        <textarea id="productDesc" rows="3" placeholder="Deskripsi..."></textarea>
+      </div>
+      <div class="field">
+        <label for="folderName">Nama Folder / Arsip</label>
+        <input id="folderName" type="text" placeholder="Nama Folder" />
+      </div>
+
+      <div class="row">
+        <button id="btnDownloadMain" class="btn primary" type="button" style="flex: 1;">📥 Simpan ke Folder</button>
+        <button id="btnNextMultiple" class="btn secondary hidden" type="button" style="flex: 1;">➕ Lanjut</button>
+        <button id="btnCopyJson" class="btn secondary" type="button" title="Salin JSON">📋 JSON</button>
+      </div>
+    </section>
+
+    <!-- Extracted Items List -->
+    <section class="list-section">
+      <div id="reviewListContainer" class="comment-container">
+        <div class="empty-state">Belum ada data. Klik Ekstrak atau Import HTML.</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="zip-util.js"></script>
+  <script src="shopee-parser.js"></script>
+  <script src="tokopedia-parser.js"></script>
+  <script src="generic-parser.js"></script>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

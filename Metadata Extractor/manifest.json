@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Metadata Extractor",
+  "version": "2.0.0",
+  "description": "Ekstraktor universal metadata, ulasan, dan gambar untuk Shopee, Tokopedia, dan halaman web lainnya.",
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "activeTab",
+    "tabs",
+    "scripting",
+    "downloads"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "action": {
+    "default_title": "Buka Metadata Extractor"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.shopee.co.id/*",
+        "https://*.tokopedia.com/*"
+      ],
+      "js": [
+        "shopee-parser.js",
+        "tokopedia-parser.js",
+        "generic-parser.js",
+        "shopee-content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

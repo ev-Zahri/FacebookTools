@@ -411,6 +411,14 @@
     } else if (msg.type === "getCommentStatus") {
       getDailyComments().then((d) => sendResponse({ state: { ...commentState }, daily: d.count }));
       return true;
+    } else if (msg.type === "pauseMedia") {
+      document.querySelectorAll("video, audio").forEach((m) => {
+        try {
+          m.pause();
+          m.removeAttribute("autoplay");
+        } catch (_) {}
+      });
+      sendResponse({ ok: true });
     }
   });
 })();
