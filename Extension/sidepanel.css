@@ -272,6 +272,31 @@ body::-webkit-scrollbar-thumb {
   background: var(--border);
 }
 
+.btn-stat-reset {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 5px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.btn-stat-reset:hover {
+  color: var(--danger);
+  background: rgba(248, 81, 73, 0.12);
+  border-color: rgba(248, 81, 73, 0.25);
+}
+
+.btn-stat-reset:active {
+  transform: scale(0.92);
+}
+
 /* Progress */
 .progress-track {
   height: 3px;

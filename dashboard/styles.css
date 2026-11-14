@@ -283,6 +283,12 @@ textarea {
   background: var(--surface-2);
 }
 
+.btn-icon.danger-hover:hover {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+}
+
 /* Badges */
 .badge {
   display: inline-flex;
@@ -561,3 +567,392 @@ th {
   border-top: 1px solid var(--border);
   margin: 4px 0;
 }
+
+/* ==========================================================================
+   2-LEVEL NAVIGATION (Task 9)
+   ========================================================================== */
+.nav-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.main-menu-bar {
+  display: inline-flex;
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  gap: 4px;
+}
+
+.main-menu-btn {
+  padding: 8px 18px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s ease;
+}
+
+.main-menu-btn:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.main-menu-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(59, 130, 246, 0.4);
+}
+
+/* ==========================================================================
+   DB IMAGES 2-COLUMN SPLIT (Task 9)
+   ========================================================================== */
+.sub-tables-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .sub-tables-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sub-table-col {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.sub-table-col table th {
+  padding: 8px 10px;
+  font-size: 11px;
+}
+
+.sub-table-col table td {
+  padding: 8px 10px;
+  vertical-align: top;
+}
+
+.image-review-snippet {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: var(--surface-2);
+  border-left: 2px solid var(--border-hover);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* ==========================================================================
+   ACCOUNTS TAB BADGES (Task 9)
+   ========================================================================== */
+.badge-type-personal {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.badge-type-fanspage {
+  background: rgba(168, 85, 247, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.3);
+}
+
+.badge-type-grup {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.badge-status-active {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+
+.badge-status-inactive {
+  background: rgba(113, 113, 122, 0.2);
+  color: #a1a1aa;
+}
+
+/* ==========================================================================
+   SCHEDULES YOUTUBE COMMENT TREE (Task 9)
+   ========================================================================== */
+.schedule-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tree-root-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.tree-root-card:hover {
+  border-color: var(--border-hover);
+}
+
+.tree-root-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  cursor: pointer;
+  user-select: none;
+  gap: 12px;
+}
+
+.tree-root-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.tree-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tree-branches-wrap {
+  padding: 14px 16px 14px 34px;
+  position: relative;
+  background: var(--surface);
+}
+
+.tree-vertical-line {
+  position: absolute;
+  left: 22px;
+  top: 0;
+  bottom: 24px;
+  width: 2px;
+  background: var(--border-hover);
+  border-radius: 2px;
+}
+
+.tree-item {
+  display: flex;
+  position: relative;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  align-items: flex-start;
+  transition: all 0.15s ease;
+}
+
+.tree-item:hover {
+  border-color: var(--border-hover);
+  background: #1c1c20;
+}
+
+.tree-item::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 20px;
+  width: 13px;
+  height: 12px;
+  border-left: 2px solid var(--border-hover);
+  border-bottom: 2px solid var(--border-hover);
+  border-bottom-left-radius: 6px;
+}
+
+.tree-thumb {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  cursor: pointer;
+  background: var(--bg);
+}
+
+.tree-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tree-caption-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--bg);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.time-badge {
+  background: rgba(59, 130, 246, 0.12);
+  color: #60a5fa;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.badge.status-draft {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+}
+
+.badge.status-ready {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+}
+
+.badge.status-posted {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+
+/* ==========================================================================
+   TASK 10: NON EXTRACT (TEXT & IMAGES) STYLES
+   ========================================================================== */
+.prompt-preview-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  font-family: "JetBrains Mono", "Fira Code", monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #e4e4e7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.upload-drop-zone {
+  border: 2px dashed var(--border-hover);
+  border-radius: var(--radius-md);
+  padding: 28px 20px;
+  text-align: center;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.upload-drop-zone:hover {
+  border-color: var(--primary);
+  background: rgba(59, 130, 246, 0.05);
+}
+
+.upload-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.upload-preview-card {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+}
+
+.upload-preview-card img {
+  width: 100%;
+  height: 95px;
+  object-fit: cover;
+}
+
+.upload-preview-info {
+  padding: 6px 8px;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.upload-preview-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.upload-preview-remove:hover {
+  background: var(--danger);
+}
+
+.angle-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.angle-chip {
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s ease;
+}
+
+.angle-chip:hover {
+  border-color: var(--border-hover);
+  color: var(--text);
+}
+
+.angle-chip.active {
+  background: rgba(59, 130, 246, 0.15);
+  border-color: var(--primary);
+  color: #60a5fa;
+  font-weight: 500;
+}
+
+

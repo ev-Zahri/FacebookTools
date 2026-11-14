@@ -489,6 +489,17 @@
     } else if (msg.type === "getStatus") {
       getDaily().then((d) => sendResponse({ state: { ...state }, daily: d.count }));
       return true;
+    } else if (msg.type === "clearRecap") {
+      const resetDaily = { date: today(), count: 0 };
+      chrome.storage.local.set({ daily: resetDaily }).then(() => {
+        state.sent = 0;
+        if (!state.running) {
+          state.startedAt = 0;
+          state.message = "Siap.";
+        }
+        sendResponse({ ok: true, state: { ...state }, daily: 0 });
+      });
+      return true;
     } else if (msg.type === "startComment") {
       if (!commentState.running) runAutoComment(msg.config);
       sendResponse({ ok: true });
@@ -498,6 +509,17 @@
       sendResponse({ ok: true });
     } else if (msg.type === "getCommentStatus") {
       getDailyComments().then((d) => sendResponse({ state: { ...commentState }, daily: d.count }));
+      return true;
+    } else if (msg.type === "clearCommentRecap") {
+      const resetDaily = { date: today(), count: 0 };
+      chrome.storage.local.set({ dailyComments: resetDaily }).then(() => {
+        commentState.sent = 0;
+        if (!commentState.running) {
+          commentState.startedAt = 0;
+          commentState.message = "Siap.";
+        }
+        sendResponse({ ok: true, state: { ...commentState }, daily: 0 });
+      });
       return true;
     } else if (msg.type === "pauseMedia") {
       document.querySelectorAll("video, audio").forEach((m) => {

@@ -100,6 +100,29 @@ $("stopBtn").onclick = async () => {
   setTimeout(refresh, 300);
 };
 
+async function clearAddFriendRecap() {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  await chrome.storage.local.set({ daily: { date: todayStr, count: 0 } });
+  await send({ type: "clearRecap" });
+  if (current) {
+    current.sent = 0;
+    if (!current.running) {
+      current.startedAt = 0;
+      current.message = "Siap.";
+    }
+  }
+  $("sent").textContent = "0";
+  $("daily").textContent = "0";
+  $("bar").style.width = "0%";
+  if (!current?.running) {
+    $("elapsed").textContent = "00:00";
+    $("status").textContent = "Data rekap dibersihkan.";
+  }
+}
+
+if ($("btnClearRecap")) $("btnClearRecap").onclick = clearAddFriendRecap;
+if ($("btnStatClearAddFriend")) $("btnStatClearAddFriend").onclick = clearAddFriendRecap;
+
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg.type === "status") {
     current = msg.state;
@@ -1160,6 +1183,29 @@ $("stopCommentBtn").onclick = async () => {
   setTimeout(refresh, 300);
 };
 
+async function clearCommentRecap() {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  await chrome.storage.local.set({ dailyComments: { date: todayStr, count: 0 } });
+  await send({ type: "clearCommentRecap" });
+  if (currentComment) {
+    currentComment.sent = 0;
+    if (!currentComment.running) {
+      currentComment.startedAt = 0;
+      currentComment.message = "Siap.";
+    }
+  }
+  $("commentSent").textContent = "0";
+  $("commentDaily").textContent = "0";
+  $("commentBar").style.width = "0%";
+  if (!currentComment?.running) {
+    $("commentElapsed").textContent = "00:00";
+    $("commentStatusText").textContent = "Data rekap dibersihkan.";
+  }
+}
+
+if ($("btnClearCommentRecap")) $("btnClearCommentRecap").onclick = clearCommentRecap;
+if ($("btnStatClearComment")) $("btnStatClearComment").onclick = clearCommentRecap;
+
 $("commentCategory").onchange = () => {
   updateTemplateBadge();
 };
@@ -1177,6 +1223,12 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     renderCommentList(newVal);
     renderCommentCategoryDropdown(newVal);
     updateTemplateBadge();
+  }
+  if (changes.daily) {
+    $("daily").textContent = changes.daily.newValue?.count || 0;
+  }
+  if (changes.dailyComments) {
+    if ($("commentDaily")) $("commentDaily").textContent = changes.dailyComments.newValue?.count || 0;
   }
 });
 

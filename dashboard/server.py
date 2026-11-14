@@ -8,7 +8,9 @@ import csv
 import io
 import json
 import mimetypes
+import os
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -19,6 +21,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+# Ensure compatibility with pythonw.exe (where sys.stdout / sys.stderr are None)
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 import db
 
@@ -451,14 +459,27 @@ def import_from_disk_folder(root_folder_str: str) -> dict[str, Any]:
                         file_meta_map[Path(fn).name.lower()] = (author, comment)
 
                 # Index all local image files inside meta_file.parent recursively
+                # Standardize: copy & convert to .webp, compress < 200KB, rename {product_id}_{nanoid}.webp
                 for p in meta_file.parent.rglob("*"):
                     if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS:
                         author, comment = file_meta_map.get(p.name.lower(), ("", ""))
-                        inserted, _ = db.insert_image_if_new(product_id, p, author, comment)
-                        if inserted:
-                            new_images_total += 1
-                        else:
-                            skipped_duplicate_images += 1
+                        try:
+                            proc = db.process_and_save_webp(p, prefix=str(product_id))
+                            inserted, _ = db.insert_processed_image_if_new(
+                                product_id=product_id,
+                                file_hash=proc["file_hash"],
+                                file_path=proc["file_path"],
+                                file_name=proc["file_name"],
+                                file_size=proc["file_size"],
+                                review_author=author,
+                                review_text=comment,
+                            )
+                            if inserted:
+                                new_images_total += 1
+                            else:
+                                skipped_duplicate_images += 1
+                        except Exception as img_err:
+                            errors.append(f"{p.name}: {img_err}")
             except Exception as e:
                 errors.append(f"{meta_file}: {e}")
     else:
@@ -468,11 +489,23 @@ def import_from_disk_folder(root_folder_str: str) -> dict[str, Any]:
         products_processed = 1
         for p in root_path.rglob("*"):
             if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS:
-                inserted, _ = db.insert_image_if_new(product_id, p, "", "")
-                if inserted:
-                    new_images_total += 1
-                else:
-                    skipped_duplicate_images += 1
+                try:
+                    proc = db.process_and_save_webp(p, prefix=str(product_id))
+                    inserted, _ = db.insert_processed_image_if_new(
+                        product_id=product_id,
+                        file_hash=proc["file_hash"],
+                        file_path=proc["file_path"],
+                        file_name=proc["file_name"],
+                        file_size=proc["file_size"],
+                        review_author="",
+                        review_text="",
+                    )
+                    if inserted:
+                        new_images_total += 1
+                    else:
+                        skipped_duplicate_images += 1
+                except Exception as img_err:
+                    errors.append(f"{p.name}: {img_err}")
 
     return {
         "scanned_folder": str(root_path),
@@ -565,11 +598,32 @@ class BatchQueueManager:
                 target_items: list[Any] = []
                 if effective_scope == "per_product":
                     if product_id:
-                        rows = conn.execute("SELECT id FROM products WHERE id = ?", (product_id,)).fetchall()
+                        if target_filter != "all":
+                            rows = conn.execute(
+                                """
+                                SELECT id FROM products
+                                WHERE id = ?
+                                  AND id NOT IN (SELECT DISTINCT product_id FROM captions WHERE batch_scope = 'per_product')
+                                """,
+                                (product_id,),
+                            ).fetchall()
+                        else:
+                            rows = conn.execute("SELECT id FROM products WHERE id = ?", (product_id,)).fetchall()
                     else:
-                        rows = conn.execute("SELECT id FROM products ORDER BY id ASC").fetchall()
+                        if target_filter != "all":
+                            rows = conn.execute(
+                                """
+                                SELECT id FROM products
+                                WHERE id NOT IN (SELECT DISTINCT product_id FROM captions WHERE batch_scope = 'per_product')
+                                ORDER BY id ASC
+                                """
+                            ).fetchall()
+                        else:
+                            rows = conn.execute("SELECT id FROM products ORDER BY id ASC").fetchall()
                     target_items = [r["id"] for r in rows]
                     if not target_items:
+                        if target_filter != "all":
+                            raise ValueError("Semua produk sudah memiliki caption (per_product). Gunakan filter 'Semua Ulang' jika ingin generate lagi.")
                         raise ValueError("Tidak ada produk di database.")
                 elif effective_scope == "per_review":
                     if product_id:
@@ -582,25 +636,31 @@ class BatchQueueManager:
                         ref_rows = conn.execute(
                             "SELECT DISTINCT product_id, review_ref FROM captions WHERE batch_scope = 'per_review' AND review_ref != ''"
                         ).fetchall()
-                        existing_refs = {(r["product_id"], r["review_ref"]) for r in ref_rows}
+                        for r in ref_rows:
+                            raw_ref = r["review_ref"]
+                            fp = db.compute_review_fingerprint(raw_ref)
+                            if fp:
+                                existing_refs.add((r["product_id"], fp))
+                            existing_refs.add((r["product_id"], raw_ref))
 
+                    skipped_reviews_count = 0
                     for pr in prows:
                         reviews = json.loads(pr["reviews_json"] or "[]")
-                        for idx_r, rev in enumerate(reviews):
+                        for rev in reviews:
                             cmt = str(rev.get("comment") or "").strip()
                             if len(cmt) < 4:
                                 continue
-                            ref_obj = {
-                                "author": str(rev.get("author") or ""),
-                                "comment": cmt[:120],
-                                "idx": idx_r,
-                            }
-                            ref_str = json.dumps(ref_obj, ensure_ascii=False)
-                            if target_filter != "all" and (pr["id"], ref_str) in existing_refs:
+                            fp = db.compute_review_fingerprint(rev)
+                            if not fp:
                                 continue
-                            target_items.append({"product_id": pr["id"], "review": rev, "review_ref": ref_str})
+                            if target_filter != "all" and (pr["id"], fp) in existing_refs:
+                                skipped_reviews_count += 1
+                                continue
+                            target_items.append({"product_id": pr["id"], "review": rev, "review_ref": fp})
 
                     if not target_items:
+                        if skipped_reviews_count > 0:
+                            raise ValueError(f"Semua ({skipped_reviews_count}) ulasan sudah memiliki caption. Tidak ada ulasan baru.")
                         raise ValueError("Tidak ada ulasan baru yang memenuhi kriteria antrean.")
                 else:
                     if target_filter == "failed":
@@ -914,6 +974,7 @@ class BatchQueueManager:
                 entries=entries,
                 batch_scope="per_review",
                 review_ref=review_ref,
+                review_obj=review_obj,
             )
             with db._DB_LOCK:
                 conn = db.get_conn()
@@ -1145,6 +1206,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if path == "/api/jobs/status":
                 return self._send_json(200, BATCH_MANAGER.get_status())
 
+            if path == "/api/accounts":
+                return self._send_json(200, {"accounts": db.get_accounts(status=q1("status"))})
+
+            if path == "/api/schedules":
+                return self._send_json(
+                    200,
+                    {
+                        "schedules": db.get_schedules(
+                            account_id=qint("account_id"),
+                            date=q1("date"),
+                            status=q1("status"),
+                        )
+                    },
+                )
+
             if path == "/api/export":
                 fmt = q1("format", "csv").lower()
                 res = db.get_captions_paginated(
@@ -1243,6 +1319,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if path == "/api/angles/reset":
                 return self._send_json(200, {"angles": db.reset_default_angles()})
 
+            if path == "/api/accounts":
+                name = (body.get("name") or "").strip()
+                if not name:
+                    return self._send_json(400, {"error": "Nama akun wajib diisi."})
+                created = db.create_account(body)
+                return self._send_json(201, created)
+
+            if path == "/api/schedules":
+                schedule_date = (body.get("schedule_date") or "").strip()
+                if not schedule_date:
+                    return self._send_json(400, {"error": "Tanggal jadwal wajib diisi (YYYY-MM-DD)."})
+                created = db.create_schedule(body)
+                return self._send_json(201, created)
+
+            if path == "/api/images/toggle-review-hide":
+                img_id = body.get("image_id")
+                if not img_id:
+                    return self._send_json(400, {"error": "image_id wajib diisi."})
+                updated = db.toggle_image_review_hide(int(img_id), body.get("hide"))
+                return self._send_json(200, updated)
+
+            if path == "/api/captions/non-extract-text":
+                topic = (body.get("topic") or "").strip()
+                angles_map = body.get("angles_map") or {}
+                instructions = (body.get("instructions") or "").strip()
+                if not angles_map or not isinstance(angles_map, dict):
+                    return self._send_json(400, {"error": "Format JSON tidak valid: angles_map wajib berupa objek dengan key per angle."})
+                res = db.save_non_extract_captions(topic, angles_map, instructions)
+                return self._send_json(200, res)
+
+            if path == "/api/images/upload-non-extract":
+                images_data = body.get("images") or []
+                if not images_data or not isinstance(images_data, list):
+                    return self._send_json(400, {"error": "Data gambar tidak valid: harus array of images."})
+                import base64
+                saved = []
+                for it in images_data:
+                    raw_b64 = it.get("data") or ""
+                    if "," in raw_b64:
+                        raw_b64 = raw_b64.split(",", 1)[1]
+                    try:
+                        img_bytes = base64.b64decode(raw_b64)
+                        row = db.save_non_extract_image(img_bytes, it.get("name", ""))
+                        saved.append(row)
+                    except Exception as err:
+                        pass
+                return self._send_json(200, {"saved": saved, "count": len(saved)})
+
             if path == "/api/generate/single":
                 mode = body.get("mode", "text_only")
                 product_id = body.get("product_id")
@@ -1337,6 +1461,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 stats = db.clear_database(scope)
                 return self._send_json(200, {"ok": True, "scope": scope, "stats": stats})
 
+            if path == "/api/server/shutdown":
+                def _do_shutdown() -> None:
+                    time.sleep(0.6)
+                    try:
+                        BATCH_MANAGER.stop()
+                    except Exception:
+                        pass
+                    os._exit(0)
+
+                threading.Thread(target=_do_shutdown, daemon=True).start()
+                return self._send_json(200, {"ok": True, "message": "Server sedang dihentikan."})
+
             return self._send_json(404, {"error": f"Endpoint not found: {path}"})
         except Exception as e:
             return self._send_json(400, {"error": str(e)})
@@ -1369,6 +1505,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     return self._send_json(404, {"error": "Caption not found"})
                 return self._send_json(200, updated)
 
+            if path.startswith("/api/accounts/"):
+                acc_id = int(path.rsplit("/", 1)[-1])
+                updated = db.update_account(acc_id, body)
+                if not updated:
+                    return self._send_json(404, {"error": "Akun tidak ditemukan."})
+                return self._send_json(200, updated)
+
+            if path.startswith("/api/schedules/"):
+                sch_id = int(path.rsplit("/", 1)[-1])
+                updated = db.update_schedule(sch_id, body)
+                if not updated:
+                    return self._send_json(404, {"error": "Jadwal tidak ditemukan."})
+                return self._send_json(200, updated)
+
             return self._send_json(404, {"error": f"Endpoint not found: {path}"})
         except Exception as e:
             return self._send_json(400, {"error": str(e)})
@@ -1386,6 +1536,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/captions/"):
                 cap_id = int(path.rsplit("/", 1)[-1])
                 ok = db.delete_caption(cap_id)
+                return self._send_json(200 if ok else 404, {"ok": ok})
+
+            if path.startswith("/api/accounts/"):
+                acc_id = int(path.rsplit("/", 1)[-1])
+                ok = db.delete_account(acc_id)
+                return self._send_json(200 if ok else 404, {"ok": ok})
+
+            if path.startswith("/api/schedules/"):
+                sch_id = int(path.rsplit("/", 1)[-1])
+                ok = db.delete_schedule(sch_id)
                 return self._send_json(200 if ok else 404, {"ok": ok})
 
             return self._send_json(404, {"error": f"Endpoint not found: {path}"})

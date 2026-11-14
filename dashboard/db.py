@@ -3,17 +3,119 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
+import secrets
 import sqlite3
+import string
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+try:
+    from PIL import Image
+    HAS_PIL = True
+except ImportError:
+    Image = None
+    HAS_PIL = False
+
 DASHBOARD_DIR = Path(__file__).resolve().parent
 DATA_DIR = DASHBOARD_DIR / "data"
 DB_PATH = DATA_DIR / "captions.db"
+IMAGES_DIR = DATA_DIR / "images"
+IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+
+NANOID_ALPHABET = string.ascii_letters + string.digits + "_-"
+
+
+def generate_nanoid(size: int = 8) -> str:
+    """Generate cryptographically secure NanoID string."""
+    return "".join(secrets.choice(NANOID_ALPHABET) for _ in range(size))
+
+
+def process_and_save_webp(
+    image_input: bytes | Path | str,
+    prefix: str = "",
+    max_bytes: int = 204800,
+) -> dict[str, Any]:
+    """Convert image to .webp and compress iteratively until file size < max_bytes (200KB).
+
+    If prefix is provided (e.g. product_id), filename is: {prefix}_{nanoid}.webp
+    Otherwise filename is: {nanoid}.webp
+    File is saved into IMAGES_DIR (dashboard/data/images).
+    """
+    IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    nanoid_str = generate_nanoid(8)
+    clean_prefix = str(prefix).rstrip("_").strip() if prefix else ""
+    file_name = f"{clean_prefix}_{nanoid_str}.webp" if clean_prefix else f"{nanoid_str}.webp"
+    dest_path = IMAGES_DIR / file_name
+
+    if not HAS_PIL or Image is None:
+        # Fallback if Pillow is not installed: save raw bytes / copy file directly
+        if isinstance(image_input, (str, Path)):
+            raw_bytes = Path(image_input).read_bytes()
+        else:
+            raw_bytes = bytes(image_input)
+        dest_path.write_bytes(raw_bytes)
+        file_size = dest_path.stat().st_size
+        file_hash = hashlib.sha256(raw_bytes).hexdigest()
+        return {
+            "file_name": file_name,
+            "file_path": str(dest_path.resolve()),
+            "file_size": file_size,
+            "file_hash": file_hash,
+        }
+
+    if isinstance(image_input, (str, Path)):
+        p = Path(image_input)
+        img = Image.open(p)
+    else:
+        img = Image.open(io.BytesIO(image_input))
+
+    # Handle image mode: preserve RGBA if alpha exists, else convert to RGB
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        converted_img = img.convert("RGBA")
+    else:
+        converted_img = img.convert("RGB")
+
+    # Step 1: Try qualities [85, 75, 65, 50, 40]
+    final_bytes: bytes | None = None
+    for q in [85, 75, 65, 50, 40]:
+        buf = io.BytesIO()
+        converted_img.save(buf, format="WEBP", quality=q, method=4)
+        if buf.tell() <= max_bytes:
+            final_bytes = buf.getvalue()
+            break
+
+    # Step 2: If still > max_bytes, resize iteratively
+    if not final_bytes:
+        cur = converted_img.copy()
+        while True:
+            w, h = cur.size
+            if w <= 300 or h <= 300:
+                buf = io.BytesIO()
+                cur.save(buf, format="WEBP", quality=40, method=4)
+                final_bytes = buf.getvalue()
+                break
+            cur = cur.resize((int(w * 0.82), int(h * 0.82)), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            cur.save(buf, format="WEBP", quality=50, method=4)
+            if buf.tell() <= max_bytes:
+                final_bytes = buf.getvalue()
+                break
+
+    dest_path.write_bytes(final_bytes)
+    file_size = dest_path.stat().st_size
+    file_hash = hashlib.sha256(final_bytes).hexdigest()
+
+    return {
+        "file_name": file_name,
+        "file_path": str(dest_path.resolve()),
+        "file_size": file_size,
+        "file_hash": file_hash,
+    }
 
 _DB_LOCK = threading.RLock()
 
@@ -157,6 +259,30 @@ def init_db() -> None:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS accounts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    niche TEXT DEFAULT '',
+                    account_type TEXT DEFAULT 'Personal',
+                    status TEXT DEFAULT 'active',
+                    notes TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS schedules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+                    schedule_date TEXT NOT NULL,
+                    schedule_time TEXT DEFAULT '09:00',
+                    caption_text TEXT DEFAULT '',
+                    image_url TEXT DEFAULT '',
+                    status TEXT DEFAULT 'draft',
+                    notes TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS jobs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     mode TEXT NOT NULL,
@@ -190,6 +316,14 @@ def init_db() -> None:
                     ON captions(usage_status);
                 CREATE INDEX IF NOT EXISTS idx_captions_created
                     ON captions(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_schedules_date
+                    ON schedules(schedule_date);
+                CREATE INDEX IF NOT EXISTS idx_schedules_account
+                    ON schedules(account_id);
+                CREATE INDEX IF NOT EXISTS idx_schedules_status
+                    ON schedules(status);
+                CREATE INDEX IF NOT EXISTS idx_accounts_status
+                    ON accounts(status);
                 """
             )
 
@@ -200,6 +334,10 @@ def init_db() -> None:
             if "review_ref" not in cap_cols:
                 conn.execute("ALTER TABLE captions ADD COLUMN review_ref TEXT DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_captions_scope ON captions(batch_scope)")
+
+            img_cols = {r["name"] for r in conn.execute("PRAGMA table_info(images)").fetchall()}
+            if "hide_review" not in img_cols:
+                conn.execute("ALTER TABLE images ADD COLUMN hide_review INTEGER DEFAULT 0")
 
             # FTS5 virtual table + triggers for fast text search across 50k+ captions
             conn.executescript(
@@ -296,6 +434,34 @@ def compute_sha256(file_path: Path) -> str:
     return h.hexdigest()
 
 
+def compute_review_fingerprint(review: dict[str, Any] | str) -> str:
+    """Compute a stable content-based fingerprint for a review, independent of array index."""
+    if isinstance(review, str):
+        clean_s = review.strip()
+        if clean_s.startswith("{") and clean_s.endswith("}"):
+            try:
+                obj = json.loads(clean_s)
+                return compute_review_fingerprint(obj)
+            except Exception:
+                pass
+        if len(clean_s) <= 32 and re.match(r"^(id:[^|]+|[a-f0-9]{16,32})$", clean_s):
+            return clean_s
+        return hashlib.sha1(clean_s.lower().encode("utf-8")).hexdigest()[:24]
+
+    if not isinstance(review, dict):
+        return ""
+
+    rid = str(review.get("id") or "").strip()
+    if rid:
+        return f"id:{rid}"
+
+    author = str(review.get("author") or "").strip().lower()
+    comment = str(review.get("comment") or "").strip().lower()
+    comment = re.sub(r"\s+", " ", comment)[:100]
+    raw = f"{author}|{comment}"
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:24]
+
+
 def upsert_product_and_merge_reviews(
     product_name: str,
     description: str,
@@ -306,26 +472,18 @@ def upsert_product_and_merge_reviews(
     topic = clean_product_topic(product_name)
     ts = now_iso()
 
-    def review_sig(r: dict[str, Any]) -> str:
-        rid = str(r.get("id") or "").strip()
-        if rid:
-            return f"id:{rid}"
-        author = str(r.get("author") or "").strip().lower()
-        date = str(r.get("date") or "").strip().lower()
-        comment = str(r.get("comment") or "").strip().lower()[:120]
-        return f"sig:{author}|{date}|{comment}"
-
     with _DB_LOCK:
         conn = get_conn()
         try:
             row = conn.execute("SELECT * FROM products WHERE product_key = ?", (key,)).fetchone()
             if row:
                 existing_reviews = json.loads(row["reviews_json"] or "[]")
-                seen = {review_sig(r) for r in existing_reviews}
+                seen = {compute_review_fingerprint(r) for r in existing_reviews}
+                seen.discard("")
                 added = 0
                 for r in reviews:
-                    sig = review_sig(r)
-                    if sig not in seen:
+                    sig = compute_review_fingerprint(r)
+                    if sig and sig not in seen:
                         seen.add(sig)
                         existing_reviews.append(r)
                         added += 1
@@ -349,8 +507,8 @@ def upsert_product_and_merge_reviews(
             deduped = []
             seen = set()
             for r in reviews:
-                sig = review_sig(r)
-                if sig not in seen:
+                sig = compute_review_fingerprint(r)
+                if sig and sig not in seen:
                     seen.add(sig)
                     deduped.append(r)
 
@@ -404,6 +562,162 @@ def insert_image_if_new(
             )
             conn.commit()
             return True, int(cur.lastrowid)
+        finally:
+            conn.close()
+
+
+def insert_processed_image_if_new(
+    product_id: int,
+    file_hash: str,
+    file_path: str,
+    file_name: str,
+    file_size: int,
+    review_author: str = "",
+    review_text: str = "",
+) -> tuple[bool, int]:
+    """Insert already-converted .webp image if hash doesn't exist yet."""
+    ts = now_iso()
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            existing = conn.execute("SELECT id FROM images WHERE file_hash = ?", (file_hash,)).fetchone()
+            if existing:
+                return False, int(existing["id"])
+
+            cur = conn.execute(
+                """
+                INSERT INTO images (
+                    product_id, file_hash, file_path, file_name, file_size,
+                    review_author, review_text, visual_status, caption_status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', ?, ?)
+                """,
+                (product_id, file_hash, file_path, file_name, file_size, review_author, review_text, ts, ts),
+            )
+            conn.commit()
+            return True, int(cur.lastrowid)
+        finally:
+            conn.close()
+
+
+def save_non_extract_image(image_bytes: bytes, original_name: str = "") -> dict[str, Any]:
+    """Process single upload image: convert to .webp, compress < 200KB, rename with 8-char nanoid, save to images table."""
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            # 1. Get or create general non-extract product
+            gen_prod = conn.execute(
+                "SELECT id FROM products WHERE product_key = 'galeri_umum_non_extract'"
+            ).fetchone()
+            if gen_prod:
+                product_id = int(gen_prod["id"])
+            else:
+                ts = now_iso()
+                cur = conn.execute(
+                    """
+                    INSERT INTO products (product_key, product_name, clean_topic, description, reviews_json, total_reviews, created_at, updated_at)
+                    VALUES ('galeri_umum_non_extract', 'Galeri Umum (Non-Extract)', 'Galeri Umum', 'Koleksi foto upload manual tanpa ekstraksi Shopee', '[]', 0, ?, ?)
+                    """,
+                    (ts, ts),
+                )
+                conn.commit()
+                product_id = int(cur.lastrowid)
+
+            # 2. Process image to webp < 200KB with 8-char nanoid
+            res = process_and_save_webp(image_bytes, prefix="")
+            file_hash = res["file_hash"]
+            file_path = res["file_path"]
+            file_name = res["file_name"]
+            file_size = res["file_size"]
+            ts = now_iso()
+
+            # 3. Check duplicate in database
+            existing = conn.execute("SELECT * FROM images WHERE file_hash = ?", (file_hash,)).fetchone()
+            if existing:
+                return dict(existing)
+
+            cur = conn.execute(
+                """
+                INSERT INTO images (
+                    product_id, file_hash, file_path, file_name, file_size,
+                    review_author, review_text, visual_status, caption_status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, '', '', 'pending', 'pending', ?, ?)
+                """,
+                (product_id, file_hash, file_path, file_name, file_size, ts, ts),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM images WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row)
+        finally:
+            conn.close()
+
+
+def save_non_extract_captions(
+    topic: str,
+    angles_map: dict[str, list[str]],
+    instructions: str = "",
+) -> dict[str, Any]:
+    """Save user-generated captions grouped by angle into captions table."""
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            ts = now_iso()
+            clean_topic = topic.strip() or "Konten Non-Extract"
+            safe_slug = re.sub(r"[^a-zA-Z0-9]+", "_", clean_topic.lower()).strip("_") or "general"
+            product_key = f"non_extract_{safe_slug}"
+
+            existing_prod = conn.execute("SELECT id FROM products WHERE product_key = ?", (product_key,)).fetchone()
+            if existing_prod:
+                product_id = int(existing_prod["id"])
+            else:
+                cur = conn.execute(
+                    """
+                    INSERT INTO products (product_key, product_name, clean_topic, description, reviews_json, total_reviews, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, '[]', 0, ?, ?)
+                    """,
+                    (product_key, f"Non-Extract: {clean_topic}", clean_topic, instructions, ts, ts),
+                )
+                conn.commit()
+                product_id = int(cur.lastrowid)
+
+            angle_rows = conn.execute("SELECT slug, name FROM angles").fetchall()
+            known_angles = {r["slug"]: r["name"] for r in angle_rows}
+
+            saved_items = []
+            for angle_key, cap_list in angles_map.items():
+                if not isinstance(cap_list, list):
+                    continue
+                angle_slug = str(angle_key).strip().lower()
+                angle_name = known_angles.get(angle_slug, angle_key.replace("_", " ").title())
+
+                for idx, text in enumerate(cap_list, start=1):
+                    caption_str = str(text).strip()
+                    if not caption_str:
+                        continue
+                    cur_cap = conn.execute(
+                        """
+                        INSERT INTO captions (
+                            image_id, product_id, angle_slug, angle_name, version_no,
+                            pipeline_mode, batch_scope, review_ref, model_used,
+                            caption_text, usage_status, created_at
+                        ) VALUES (NULL, ?, ?, ?, ?, 'non_extract', 'manual', '', 'user_json', ?, 'unused', ?)
+                        """,
+                        (product_id, angle_slug, angle_name, idx, caption_str, ts),
+                    )
+                    saved_items.append({
+                        "id": cur_cap.lastrowid,
+                        "caption_text": caption_str,
+                        "angle_slug": angle_slug,
+                        "angle_name": angle_name,
+                    })
+
+            conn.commit()
+            return {
+                "success": True,
+                "product_id": product_id,
+                "clean_topic": clean_topic,
+                "saved_count": len(saved_items),
+                "items": saved_items,
+            }
         finally:
             conn.close()
 
@@ -554,6 +868,8 @@ def get_db_stats() -> dict[str, Any]:
             FROM captions
             """
         ).fetchone()
+        accounts_count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+        schedules_count = conn.execute("SELECT COUNT(*) FROM schedules").fetchone()[0]
         db_bytes = DB_PATH.stat().st_size if DB_PATH.exists() else 0
         return {
             "products": products_count,
@@ -571,6 +887,8 @@ def get_db_stats() -> dict[str, Any]:
                 "posted": cap_stats["posted"] or 0,
                 "archived": cap_stats["archived"] or 0,
             },
+            "accounts": accounts_count,
+            "schedules": schedules_count,
             "db_size_mb": round(db_bytes / (1024 * 1024), 2),
             "db_path": str(DB_PATH),
         }
@@ -712,12 +1030,42 @@ def save_generated_captions(
     entries: list[dict[str, Any]],
     batch_scope: str = "per_image",
     review_ref: str = "",
+    review_obj: dict[str, Any] | None = None,
 ) -> int:
-    """Save generated captions into SQLite and mark image done if image_id provided."""
+    """Save generated captions into SQLite, mark image done, and sync associated review images if any."""
     ts = now_iso()
     with _DB_LOCK:
         conn = get_conn()
         try:
+            # If image_id is not specified but review_obj is provided, find matching images in database
+            matched_image_ids: list[int] = []
+            if review_obj and product_id:
+                saved_files = [Path(fn).name.lower() for fn in (review_obj.get("savedImageFiles") or [])]
+                if saved_files:
+                    placeholders = ",".join("?" for _ in saved_files)
+                    rows = conn.execute(
+                        f"SELECT id FROM images WHERE product_id = ? AND LOWER(file_name) IN ({placeholders})",
+                        [product_id, *saved_files],
+                    ).fetchall()
+                    matched_image_ids.extend(r["id"] for r in rows)
+
+                if not matched_image_ids:
+                    r_author = str(review_obj.get("author") or "").strip()
+                    r_cmt = str(review_obj.get("comment") or "").strip()[:80]
+                    if r_author or len(r_cmt) >= 5:
+                        conds = ["product_id = ?"]
+                        params = [product_id]
+                        if r_author:
+                            conds.append("LOWER(review_author) = LOWER(?)")
+                            params.append(r_author)
+                        if len(r_cmt) >= 5:
+                            conds.append("SUBSTR(review_text, 1, 50) = ?")
+                            params.append(r_cmt[:50])
+                        rows = conn.execute(f"SELECT id FROM images WHERE {' AND '.join(conds)}", params).fetchall()
+                        matched_image_ids.extend(r["id"] for r in rows)
+
+            effective_image_id = image_id or (matched_image_ids[0] if matched_image_ids else None)
+
             inserted = 0
             for item in entries:
                 text = (item.get("caption_text") or "").strip()
@@ -731,7 +1079,7 @@ def save_generated_captions(
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unused', ?)
                     """,
                     (
-                        image_id,
+                        effective_image_id,
                         product_id,
                         item.get("angle_slug", "custom"),
                         item.get("angle_name", "Custom"),
@@ -746,11 +1094,20 @@ def save_generated_captions(
                 )
                 inserted += 1
 
-            if image_id is not None and inserted > 0:
-                conn.execute(
-                    "UPDATE images SET caption_status = 'done', last_error = '', updated_at = ? WHERE id = ?",
-                    (ts, image_id),
-                )
+            if inserted > 0:
+                target_img_ids = set()
+                if image_id is not None:
+                    target_img_ids.add(image_id)
+                if matched_image_ids:
+                    target_img_ids.update(matched_image_ids)
+
+                if target_img_ids:
+                    placeholders = ",".join("?" for _ in target_img_ids)
+                    conn.execute(
+                        f"UPDATE images SET caption_status = 'done', last_error = '', updated_at = ? WHERE id IN ({placeholders})",
+                        [ts, *target_img_ids],
+                    )
+
             conn.commit()
             return inserted
         finally:
@@ -886,5 +1243,279 @@ def clear_database(scope: str = "captions_only") -> dict[str, Any]:
             conn.close()
 
     return get_db_stats()
+
+
+# ---------------------------------------------------------------------------
+# Accounts & Scheduling (Task 9)
+# ---------------------------------------------------------------------------
+
+def get_accounts(status: str = "") -> list[dict[str, Any]]:
+    conn = get_conn()
+    try:
+        where = "WHERE a.status = ?" if status else ""
+        params = [status] if status else []
+        rows = conn.execute(
+            f"""
+            SELECT
+                a.*,
+                (SELECT COUNT(*) FROM schedules s WHERE s.account_id = a.id) AS schedule_count
+            FROM accounts a
+            {where}
+            ORDER BY a.name COLLATE NOCASE ASC
+            """,
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def create_account(payload: dict[str, Any]) -> dict[str, Any]:
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            ts = now_iso()
+            name = str(payload.get("name") or "").strip()
+            if not name:
+                raise ValueError("Nama akun tidak boleh kosong")
+            niche = str(payload.get("niche") or "").strip()
+            account_type = str(payload.get("account_type") or "Personal").strip()
+            if account_type not in ("Personal", "Fanspage", "Grup"):
+                account_type = "Personal"
+            status = str(payload.get("status") or "active").strip()
+            if status not in ("active", "inactive"):
+                status = "active"
+            notes = str(payload.get("notes") or "").strip()
+
+            cur = conn.execute(
+                """
+                INSERT INTO accounts (name, niche, account_type, status, notes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (name, niche, account_type, status, notes, ts, ts),
+            )
+            conn.commit()
+            acc_id = cur.lastrowid
+            row = conn.execute(
+                "SELECT a.*, 0 AS schedule_count FROM accounts a WHERE a.id = ?", (acc_id,)
+            ).fetchone()
+            return dict(row)
+        finally:
+            conn.close()
+
+
+def update_account(account_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            allowed = {"name", "niche", "account_type", "status", "notes"}
+            updates: dict[str, Any] = {}
+            for k in allowed:
+                if k in payload:
+                    val = payload[k]
+                    if k == "account_type" and val not in ("Personal", "Fanspage", "Grup"):
+                        val = "Personal"
+                    elif k == "status" and val not in ("active", "inactive"):
+                        val = "active"
+                    updates[k] = val
+            if not updates:
+                row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+                return dict(row) if row else None
+
+            updates["updated_at"] = now_iso()
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(f"UPDATE accounts SET {cols} WHERE id = ?", list(updates.values()) + [account_id])
+            conn.commit()
+            row = conn.execute(
+                """
+                SELECT a.*, (SELECT COUNT(*) FROM schedules s WHERE s.account_id = a.id) AS schedule_count
+                FROM accounts a WHERE a.id = ?
+                """,
+                (account_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def delete_account(account_id: int) -> bool:
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            cur = conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def get_schedules(
+    account_id: int | None = None,
+    date: str = "",
+    status: str = "",
+) -> list[dict[str, Any]]:
+    conn = get_conn()
+    try:
+        where = []
+        params: list[Any] = []
+        if account_id:
+            where.append("s.account_id = ?")
+            params.append(account_id)
+        if date:
+            where.append("s.schedule_date = ?")
+            params.append(date)
+        if status:
+            where.append("s.status = ?")
+            params.append(status)
+
+        where_sql = ("WHERE " + " AND ".join(where)) if where else ""
+        rows = conn.execute(
+            f"""
+            SELECT
+                s.*,
+                a.name AS account_name,
+                a.niche AS account_niche,
+                a.account_type AS account_type,
+                a.status AS account_status
+            FROM schedules s
+            LEFT JOIN accounts a ON a.id = s.account_id
+            {where_sql}
+            ORDER BY s.schedule_date ASC, s.schedule_time ASC, s.id ASC
+            """,
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def create_schedule(payload: dict[str, Any]) -> dict[str, Any]:
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            ts = now_iso()
+            account_id = payload.get("account_id")
+            if account_id is not None:
+                try:
+                    account_id = int(account_id)
+                except (ValueError, TypeError):
+                    account_id = None
+
+            schedule_date = str(payload.get("schedule_date") or "").strip()
+            if not schedule_date:
+                raise ValueError("Tanggal jadwal wajib diisi (YYYY-MM-DD)")
+            schedule_time = str(payload.get("schedule_time") or "09:00").strip()
+            caption_text = str(payload.get("caption_text") or "").strip()
+            image_url = str(payload.get("image_url") or "").strip()
+            status = str(payload.get("status") or "draft").strip()
+            if status not in ("draft", "ready", "posted"):
+                status = "draft"
+            notes = str(payload.get("notes") or "").strip()
+
+            cur = conn.execute(
+                """
+                INSERT INTO schedules (account_id, schedule_date, schedule_time, caption_text, image_url, status, notes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (account_id, schedule_date, schedule_time, caption_text, image_url, status, notes, ts, ts),
+            )
+            conn.commit()
+            sch_id = cur.lastrowid
+            row = conn.execute(
+                """
+                SELECT
+                    s.*,
+                    a.name AS account_name,
+                    a.niche AS account_niche,
+                    a.account_type AS account_type,
+                    a.status AS account_status
+                FROM schedules s
+                LEFT JOIN accounts a ON a.id = s.account_id
+                WHERE s.id = ?
+                """,
+                (sch_id,),
+            ).fetchone()
+            return dict(row)
+        finally:
+            conn.close()
+
+
+def update_schedule(schedule_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            allowed = {"account_id", "schedule_date", "schedule_time", "caption_text", "image_url", "status", "notes"}
+            updates: dict[str, Any] = {}
+            for k in allowed:
+                if k in payload:
+                    val = payload[k]
+                    if k == "account_id" and val is not None:
+                        try:
+                            val = int(val)
+                        except (ValueError, TypeError):
+                            val = None
+                    elif k == "status" and val not in ("draft", "ready", "posted"):
+                        val = "draft"
+                    updates[k] = val
+            if not updates:
+                row = conn.execute("SELECT * FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
+                return dict(row) if row else None
+
+            updates["updated_at"] = now_iso()
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(f"UPDATE schedules SET {cols} WHERE id = ?", list(updates.values()) + [schedule_id])
+            conn.commit()
+            row = conn.execute(
+                """
+                SELECT
+                    s.*,
+                    a.name AS account_name,
+                    a.niche AS account_niche,
+                    a.account_type AS account_type,
+                    a.status AS account_status
+                FROM schedules s
+                LEFT JOIN accounts a ON a.id = s.account_id
+                WHERE s.id = ?
+                """,
+                (schedule_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+
+def delete_schedule(schedule_id: int) -> bool:
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            cur = conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def toggle_image_review_hide(image_id: int, hide: int | bool | None = None) -> dict[str, Any]:
+    with _DB_LOCK:
+        conn = get_conn()
+        try:
+            row = conn.execute("SELECT id, hide_review FROM images WHERE id = ?", (image_id,)).fetchone()
+            if not row:
+                raise ValueError(f"Gambar dengan id {image_id} tidak ditemukan.")
+            current_hide = row["hide_review"] or 0
+            if hide is None:
+                new_hide = 0 if current_hide else 1
+            else:
+                new_hide = 1 if hide in (True, 1, "1", "true", "True") else 0
+
+            conn.execute(
+                "UPDATE images SET hide_review = ?, updated_at = ? WHERE id = ?",
+                (new_hide, now_iso(), image_id),
+            )
+            conn.commit()
+            return {"id": image_id, "hide_review": new_hide}
+        finally:
+            conn.close()
+
 
 
