@@ -143,21 +143,42 @@ chrome.tabs.onUpdated.addListener((_i, info) => info.status === "complete" && re
 // ==========================================
 
 function switchTab(targetTab) {
-  document.querySelectorAll(".nav-tab").forEach((b) => {
-    b.classList.toggle("active", b.getAttribute("data-tab") === targetTab);
-  });
+  const isHome = !targetTab || targetTab === "home";
+  
+  // Toggle home grid view
+  const homeGrid = $("view-home-grid");
+  if (homeGrid) {
+    homeGrid.classList.toggle("active", isHome);
+  }
+
+  // Toggle specific feature views
   document.querySelectorAll(".tab-view").forEach((view) => {
-    view.classList.toggle("active", view.id === `view-${targetTab}`);
+    if (view.id === "view-home-grid") return;
+    view.classList.toggle("active", !isHome && view.id === `view-${targetTab}`);
   });
+
   if (targetTab === "auto-comment") updateTemplateBadge();
+  if (targetTab === "session-switcher") {
+    renderSavedSessions();
+    checkCurrentFacebookSession();
+  }
 }
 
-document.querySelectorAll(".nav-tab").forEach((btn) => {
+// Grid app item click handlers (Home screen)
+document.querySelectorAll(".grid-app-item").forEach((btn) => {
   btn.addEventListener("click", () => {
-    const targetTab = btn.getAttribute("data-tab");
-    switchTab(targetTab);
-    chrome.storage.local.set({ activeNavTab: targetTab });
+    const target = btn.getAttribute("data-target");
+    switchTab(target);
+    chrome.storage.local.set({ activeNavTab: target });
     refresh();
+  });
+});
+
+// Back button handlers (Inside feature views)
+document.querySelectorAll(".btn-back").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    switchTab("home");
+    chrome.storage.local.set({ activeNavTab: "home" });
   });
 });
 
@@ -1233,6 +1254,411 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 // ==========================================
+// 8. SESSION SWITCHER (Task 11: Multi-Session 1-Click Swap, Export/Import)
+// ==========================================
+
+let activeFbUserId = null;
+
+async function checkCurrentFacebookSession() {
+  const dot = $("sessionCurrentDot");
+  const hint = $("sessionCurrentHint");
+  if (!dot || !hint) return null;
+
+  try {
+    const cookies = await chrome.cookies.getAll({ domain: "facebook.com" });
+    const cUser = cookies.find((c) => c.name === "c_user");
+    if (cUser && cUser.value) {
+      activeFbUserId = cUser.value;
+      dot.className = "status-dot ok";
+      hint.textContent = `Online · ID: ${cUser.value}`;
+      return cUser.value;
+    } else {
+      activeFbUserId = null;
+      dot.className = "status-dot bad";
+      hint.textContent = "Belum login di Facebook";
+      return null;
+    }
+  } catch (err) {
+    console.warn("Gagal membaca cookie FB:", err);
+    dot.className = "status-dot bad";
+    hint.textContent = "Izin cookie belum aktif";
+    return null;
+  }
+}
+
+async function renderSavedSessions() {
+  const container = $("savedSessionsList");
+  const countBadge = $("savedSessionsCount");
+  if (!container) return;
+
+  const { fb_sessions = [] } = await chrome.storage.local.get("fb_sessions");
+  const currentUserId = await checkCurrentFacebookSession();
+
+  if (countBadge) {
+    countBadge.textContent = `${fb_sessions.length} Akun`;
+  }
+
+  if (!fb_sessions.length) {
+    container.innerHTML = `
+      <div class="empty-sessions-hint">
+        Belum ada sesi tersimpan.<br/>
+        Login ke akun Facebook Anda di browser, masukkan label/username di atas, lalu klik <b>"Simpan Sesi Saat Ini"</b>.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = "";
+  fb_sessions.forEach((sess) => {
+    const isCurrent = currentUserId && sess.userId === currentUserId;
+    const initial = (sess.username || "A").trim().charAt(0).toUpperCase();
+    const dateFormatted = sess.savedAt
+      ? new Date(sess.savedAt).toLocaleDateString("id-ID", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "-";
+
+    const card = document.createElement("div");
+    card.className = `session-item-card ${isCurrent ? "active-session" : ""}`;
+    card.innerHTML = `
+      <div class="session-item-left">
+        <div class="session-avatar">${initial}</div>
+        <div class="session-meta">
+          <div class="session-meta-top">
+            <span class="session-username" title="${sess.username}">${sess.username}</span>
+            ${isCurrent ? '<span class="session-active-badge">● Aktif</span>' : ""}
+          </div>
+          <span class="session-subtext">ID: ${sess.userId || "-"} · ${dateFormatted}</span>
+        </div>
+      </div>
+      <div class="session-actions">
+        ${
+          !isCurrent
+            ? `<button class="btn btn-switch-session primary sm" data-id="${sess.id}" title="Tukar sesi ke akun ini">⚡ Masuk</button>`
+            : `<span class="session-active-badge" style="padding: 4px 8px;">Sedang Aktif</span>`
+        }
+        <button class="btn-delete-session" data-id="${sess.id}" title="Hapus sesi akun ini">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+          </svg>
+        </button>
+      </div>
+    `;
+
+    const btnSwitch = card.querySelector(".btn-switch-session");
+    if (btnSwitch) {
+      btnSwitch.addEventListener("click", () => handleSwitchSession(sess.id, btnSwitch));
+    }
+
+    const btnDel = card.querySelector(".btn-delete-session");
+    if (btnDel) {
+      btnDel.addEventListener("click", () => handleDeleteSession(sess.id, sess.username));
+    }
+
+    container.appendChild(card);
+  });
+}
+
+async function handleSaveCurrentSession() {
+  const input = $("inputSessionUsername");
+  const status = $("sessionSaveStatus");
+  if (!input || !status) return;
+
+  const username = input.value.trim();
+  if (!username) {
+    status.textContent = "⚠️ Harap masukkan username/label akun.";
+    status.style.color = "var(--danger)";
+    input.focus();
+    return;
+  }
+
+  status.textContent = "Mengekstrak paket cookie Facebook...";
+  status.style.color = "var(--text-muted)";
+
+  try {
+    const cookies = await chrome.cookies.getAll({ domain: "facebook.com" });
+    const cUser = cookies.find((c) => c.name === "c_user");
+
+    if (!cUser || !cUser.value) {
+      status.textContent = "⚠️ Tidak terdeteksi login FB. Silakan login terlebih dahulu di tab Facebook.";
+      status.style.color = "var(--danger)";
+      return;
+    }
+
+    const cleanCookies = cookies.map((c) => ({
+      name: c.name,
+      value: c.value,
+      domain: c.domain,
+      path: c.path,
+      secure: c.secure,
+      httpOnly: c.httpOnly,
+      sameSite: c.sameSite,
+      expirationDate: c.expirationDate,
+      storeId: c.storeId,
+    }));
+
+    const { fb_sessions = [] } = await chrome.storage.local.get("fb_sessions");
+
+    const existingIdx = fb_sessions.findIndex(
+      (s) => s.username.toLowerCase() === username.toLowerCase() || s.userId === cUser.value
+    );
+
+    const sessionData = {
+      id: existingIdx >= 0 ? fb_sessions[existingIdx].id : "sess_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6),
+      username,
+      userId: cUser.value,
+      cookies: cleanCookies,
+      savedAt: new Date().toISOString(),
+      lastUsedAt: new Date().toISOString(),
+    };
+
+    if (existingIdx >= 0) {
+      fb_sessions[existingIdx] = sessionData;
+    } else {
+      fb_sessions.unshift(sessionData);
+    }
+
+    await chrome.storage.local.set({ fb_sessions });
+
+    status.textContent = `✓ Sesi "${username}" berhasil disimpan (${cleanCookies.length} cookies).`;
+    status.style.color = "var(--success)";
+    input.value = "";
+
+    await renderSavedSessions();
+    setTimeout(() => {
+      status.textContent = "";
+    }, 4000);
+  } catch (err) {
+    console.error("Save session error:", err);
+    status.textContent = "⚠️ Gagal menyimpan sesi: " + err.message;
+    status.style.color = "var(--danger)";
+  }
+}
+
+async function handleSwitchSession(sessionId, btnElement) {
+  const { fb_sessions = [] } = await chrome.storage.local.get("fb_sessions");
+  const target = fb_sessions.find((s) => s.id === sessionId);
+  if (!target || !target.cookies || !target.cookies.length) {
+    alert("Data sesi tidak ditemukan atau rusak.");
+    return;
+  }
+
+  const originalText = btnElement ? btnElement.innerHTML : "";
+  if (btnElement) {
+    btnElement.disabled = true;
+    btnElement.textContent = "Beralih...";
+  }
+
+  try {
+    // 1. Deep Clean: Bersihkan seluruh cookies facebook.com aktif
+    const activeCookies = await chrome.cookies.getAll({ domain: "facebook.com" });
+    for (const c of activeCookies) {
+      const url = (c.secure ? "https://" : "http://") + c.domain.replace(/^\./, "") + (c.path || "/");
+      try {
+        await chrome.cookies.remove({ url, name: c.name, storeId: c.storeId });
+      } catch (_) {}
+    }
+
+    // 2. Clear LocalStorage / SessionStorage di tab Facebook untuk mencegah konflik state
+    const fbTabs = await chrome.tabs.query({ url: "*://*.facebook.com/*" });
+    for (const tab of fbTabs) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            try { localStorage.clear(); } catch (_) {}
+            try { sessionStorage.clear(); } catch (_) {}
+          },
+        });
+      } catch (_) {}
+    }
+
+    // 3. Injeksi paket cookies target
+    for (const c of target.cookies) {
+      try {
+        const url = (c.secure ? "https://" : "http://") + c.domain.replace(/^\./, "") + (c.path || "/");
+        const details = {
+          url,
+          name: c.name,
+          value: c.value,
+          domain: c.domain,
+          path: c.path,
+          secure: c.secure,
+          httpOnly: c.httpOnly,
+        };
+        if (c.sameSite && c.sameSite !== "unspecified") details.sameSite = c.sameSite;
+        if (c.expirationDate) details.expirationDate = c.expirationDate;
+        if (c.storeId) details.storeId = c.storeId;
+        await chrome.cookies.set(details);
+      } catch (err) {
+        console.warn("Set cookie error:", c.name, err);
+      }
+    }
+
+    // 4. Update lastUsedAt
+    target.lastUsedAt = new Date().toISOString();
+    await chrome.storage.local.set({ fb_sessions });
+
+    // 5. Reload tab yang sedang dibuka (atau navigasi ke FB)
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (activeTab && activeTab.url && activeTab.url.includes("facebook.com")) {
+      await chrome.tabs.reload(activeTab.id);
+    } else if (activeTab && activeTab.id) {
+      await chrome.tabs.update(activeTab.id, { url: "https://www.facebook.com/" });
+    } else {
+      await chrome.tabs.create({ url: "https://www.facebook.com/" });
+    }
+
+    await renderSavedSessions();
+  } catch (err) {
+    console.error("Switch session error:", err);
+    alert("Gagal berganti sesi: " + err.message);
+  } finally {
+    if (btnElement) {
+      btnElement.disabled = false;
+      btnElement.innerHTML = originalText;
+    }
+  }
+}
+
+async function handleDeleteSession(sessionId, username) {
+  if (!confirm(`Hapus sesi akun "${username}" dari daftar?`)) return;
+
+  const { fb_sessions = [] } = await chrome.storage.local.get("fb_sessions");
+  const filtered = fb_sessions.filter((s) => s.id !== sessionId);
+  await chrome.storage.local.set({ fb_sessions: filtered });
+  await renderSavedSessions();
+}
+
+async function handleExportSessions() {
+  const { fb_sessions = [] } = await chrome.storage.local.get("fb_sessions");
+  if (!fb_sessions.length) {
+    alert("Belum ada sesi tersimpan untuk diekspor.");
+    return;
+  }
+
+  const exportData = {
+    app: "Facebook Tools",
+    version: "1.3.0",
+    exportedAt: new Date().toISOString(),
+    totalSessions: fb_sessions.length,
+    sessions: fb_sessions,
+  };
+
+  const jsonStr = JSON.stringify(exportData, null, 2);
+  const blob = new Blob([jsonStr], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const dateStr = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  a.href = url;
+  a.download = `fb_sessions_backup_${dateStr}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function handleImportSessions(file) {
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    try {
+      const parsed = JSON.parse(e.target.result);
+      let incoming = [];
+
+      if (Array.isArray(parsed)) {
+        incoming = parsed;
+      } else if (parsed && Array.isArray(parsed.sessions)) {
+        incoming = parsed.sessions;
+      } else {
+        alert("Format file JSON tidak valid. File harus memuat daftar sesi akun.");
+        return;
+      }
+
+      if (!incoming.length) {
+        alert("File JSON tidak memiliki data sesi.");
+        return;
+      }
+
+      const { fb_sessions = [] } = await chrome.storage.local.get("fb_sessions");
+      let addedCount = 0;
+      let updatedCount = 0;
+
+      incoming.forEach((item) => {
+        if (!item.username || !Array.isArray(item.cookies)) return;
+
+        const existingIdx = fb_sessions.findIndex(
+          (s) =>
+            (s.id && s.id === item.id) ||
+            (s.userId && item.userId && s.userId === item.userId) ||
+            s.username.toLowerCase() === item.username.toLowerCase()
+        );
+
+        const cleanItem = {
+          id: item.id || "sess_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6),
+          username: String(item.username).trim(),
+          userId: item.userId || (item.cookies.find((c) => c.name === "c_user") || {}).value || "unknown",
+          cookies: item.cookies,
+          savedAt: item.savedAt || new Date().toISOString(),
+          lastUsedAt: item.lastUsedAt || null,
+        };
+
+        if (existingIdx >= 0) {
+          fb_sessions[existingIdx] = cleanItem;
+          updatedCount++;
+        } else {
+          fb_sessions.push(cleanItem);
+          addedCount++;
+        }
+      });
+
+      await chrome.storage.local.set({ fb_sessions });
+      await renderSavedSessions();
+
+      alert(`Berhasil mengimpor sesi!\n- Baru: ${addedCount} akun\n- Diperbarui: ${updatedCount} akun`);
+    } catch (err) {
+      console.error("Import error:", err);
+      alert("Gagal membaca file JSON: " + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function initSessionSwitcherListeners() {
+  const btnSave = $("btnSaveSession");
+  if (btnSave) btnSave.addEventListener("click", handleSaveCurrentSession);
+
+  const btnRefresh = $("btnRefreshSessionStatus");
+  if (btnRefresh) {
+    btnRefresh.addEventListener("click", async () => {
+      await checkCurrentFacebookSession();
+      await renderSavedSessions();
+    });
+  }
+
+  const btnExport = $("btnExportSessions");
+  if (btnExport) btnExport.addEventListener("click", handleExportSessions);
+
+  const btnTrigger = $("btnTriggerImport");
+  const fileInput = $("fileImportSessions");
+  if (btnTrigger && fileInput) {
+    btnTrigger.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleImportSessions(e.target.files[0]);
+        e.target.value = "";
+      }
+    });
+  }
+}
+
+// ==========================================
 // 6. INITIALIZATION
 // ==========================================
 
@@ -1301,7 +1727,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 
   renderMediaBlockerUI(!!blockMedia);
-  if (activeNavTab) switchTab(activeNavTab);
+  initSessionSwitcherListeners();
+  switchTab(activeNavTab || "home");
   if (manualAiOpen && manualAiContent) {
     manualAiContent.classList.remove("hidden");
     if (btnToggleManual) btnToggleManual.textContent = "Tutup ▴";

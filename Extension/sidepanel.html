@@ -107,15 +107,71 @@
       </label>
     </div>
 
-    <!-- Segmented Navigation -->
-    <nav class="nav-tabs">
-      <button class="nav-tab active" data-tab="add-friend">Add Friend</button>
-      <button class="nav-tab" data-tab="reply-comment">Reply Comment</button>
-      <button class="nav-tab" data-tab="auto-comment">Auto Comment</button>
-    </nav>
+    <!-- HOME GRID (Launcher ala Layar Android) -->
+    <section id="view-home-grid" class="tab-view active">
+      <div class="grid-launcher">
+        <button class="grid-app-item" data-target="add-friend" type="button">
+          <div class="grid-app-icon icon-add-friend">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="8.5" cy="7" r="4"></circle>
+              <line x1="20" y1="8" x2="20" y2="14"></line>
+              <line x1="23" y1="11" x2="17" y2="11"></line>
+            </svg>
+          </div>
+          <span class="grid-app-title">Add Friend</span>
+          <span class="grid-app-desc">Tambah teman otomatis</span>
+        </button>
+
+        <button class="grid-app-item" data-target="reply-comment" type="button">
+          <div class="grid-app-icon icon-reply-comment">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              <polyline points="9 10 12 13 15 10"></polyline>
+            </svg>
+          </div>
+          <span class="grid-app-title">Reply Comment</span>
+          <span class="grid-app-desc">Balas komentar AI</span>
+        </button>
+
+        <button class="grid-app-item" data-target="auto-comment" type="button">
+          <div class="grid-app-icon icon-auto-comment">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+            </svg>
+          </div>
+          <span class="grid-app-title">Auto Comment</span>
+          <span class="grid-app-desc">Komentar terjadwal</span>
+        </button>
+
+        <button class="grid-app-item" data-target="session-switcher" type="button">
+          <div class="grid-app-icon icon-session-switcher">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 3h5v5"></path>
+              <path d="M4 20L21 3"></path>
+              <path d="M21 16v5h-5"></path>
+              <path d="M15 15l6 6"></path>
+              <path d="M4 4l5 5"></path>
+            </svg>
+          </div>
+          <span class="grid-app-title">Session Switcher</span>
+          <span class="grid-app-desc">Multi-akun 1-klik</span>
+        </button>
+      </div>
+    </section>
 
     <!-- TAB 1: ADD FRIEND -->
-    <section id="view-add-friend" class="tab-view active">
+    <section id="view-add-friend" class="tab-view">
+      <div class="feature-header-bar">
+        <button class="btn-back" type="button" title="Kembali ke Layar Utama">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Kembali</span>
+        </button>
+        <h2 class="feature-title">Add Friend</h2>
+      </div>
       <div class="stats-panel">
         <div class="stat-item">
           <span id="sent" class="stat-value">0</span>
@@ -194,6 +250,15 @@
 
     <!-- TAB 2: REPLY COMMENT -->
     <section id="view-reply-comment" class="tab-view">
+      <div class="feature-header-bar">
+        <button class="btn-back" type="button" title="Kembali ke Layar Utama">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Kembali</span>
+        </button>
+        <h2 class="feature-title">Reply Comment</h2>
+      </div>
       <!-- Segment 1: Actions -->
       <div class="panel">
         <span class="panel-heading">Generate Balasan</span>
@@ -259,6 +324,15 @@
 
     <!-- TAB 3: AUTO COMMENT -->
     <section id="view-auto-comment" class="tab-view">
+      <div class="feature-header-bar">
+        <button class="btn-back" type="button" title="Kembali ke Layar Utama">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Kembali</span>
+        </button>
+        <h2 class="feature-title">Auto Comment</h2>
+      </div>
       <div class="stats-panel">
         <div class="stat-item">
           <span id="commentSent" class="stat-value">0</span>
@@ -333,6 +407,70 @@
         <button id="btnClearCommentRecap" class="btn secondary" type="button" title="Clear data rekap (Terkirim &amp; Hari ini)">Clear Rekap</button>
       </div>
       <p class="footnote">Jawaban komentar diambil otomatis dari template hasil generate AI.</p>
+    </section>
+
+    <!-- TAB 4: SESSION SWITCHER -->
+    <section id="view-session-switcher" class="tab-view">
+      <div class="feature-header-bar">
+        <button class="btn-back" type="button" title="Kembali ke Layar Utama">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Kembali</span>
+        </button>
+        <h2 class="feature-title">Session Switcher</h2>
+      </div>
+
+      <!-- Current Session Info Card -->
+      <div class="session-current-card">
+        <div class="session-current-info">
+          <span class="session-label-small">Status Akun Login Saat Ini:</span>
+          <div class="session-current-user">
+            <span id="sessionCurrentDot" class="status-dot"></span>
+            <span id="sessionCurrentHint">Memeriksa sesi Facebook...</span>
+          </div>
+        </div>
+        <button id="btnRefreshSessionStatus" class="btn-icon" type="button" title="Periksa ulang sesi Facebook" style="width: 28px; height: 28px;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Save Session Box -->
+      <div class="panel">
+        <span class="panel-heading">Simpan Sesi FB Ini</span>
+        <div class="field" style="margin-bottom: 8px;">
+          <label for="inputSessionUsername">Username / Label Pembeda Akun</label>
+          <input id="inputSessionUsername" type="text" placeholder="misal: Akun Utama, Akun Resep 01..." autocomplete="off" />
+        </div>
+        <div class="actions">
+          <button id="btnSaveSession" class="btn primary" type="button">💾 Simpan Sesi Saat Ini</button>
+        </div>
+        <p id="sessionSaveStatus" class="note"></p>
+      </div>
+
+      <!-- Export & Import Controls -->
+      <div class="session-backup-bar">
+        <button id="btnExportSessions" class="btn secondary" type="button" title="Download backup seluruh sesi dalam file JSON">
+          📤 Export Sesi (JSON)
+        </button>
+        <button id="btnTriggerImport" class="btn secondary" type="button" title="Restore sesi dari file JSON">
+          📥 Import Sesi (JSON)
+        </button>
+        <input id="fileImportSessions" type="file" accept=".json" style="display: none;" />
+      </div>
+
+      <!-- Saved Sessions List -->
+      <div class="panel">
+        <div class="panel-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <span class="panel-heading" style="margin: 0;">Daftar Akun Tersimpan</span>
+          <span id="savedSessionsCount" class="badge">0 Akun</span>
+        </div>
+        <div id="savedSessionsList" class="saved-sessions-list">
+          <div class="empty-sessions-hint">Memuat sesi tersimpan...</div>
+        </div>
+      </div>
     </section>
   </main>
   <script src="sidepanel.js"></script>
