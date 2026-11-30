@@ -883,6 +883,34 @@ input:disabled, select:disabled, textarea:disabled {
   color: #ffffff;
 }
 
+.icon-warm-up {
+  background: linear-gradient(135deg, #e11d48, #f43f5e);
+  color: #ffffff;
+}
+
+.grid-app-item.grid-span-2 {
+  grid-column: span 2;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  text-align: left;
+}
+
+.grid-app-item.grid-span-2 .grid-app-icon {
+  margin-bottom: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  flex-shrink: 0;
+}
+
+.grid-app-item.grid-span-2 .grid-app-text {
+  display: flex;
+  flex-direction: column;
+}
+
 .grid-app-title {
   font-size: 13px;
   font-weight: 600;

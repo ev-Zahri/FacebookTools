@@ -158,6 +158,18 @@
           <span class="grid-app-title">Session Switcher</span>
           <span class="grid-app-desc">Multi-akun 1-klik</span>
         </button>
+
+        <button class="grid-app-item grid-span-2" data-target="warm-up" type="button">
+          <div class="grid-app-icon icon-warm-up">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2c1.5 3 4 4.5 4 8a6 6 0 0 1-12 0c0-3.5 2.5-5 4-8 1.5 2 2 3 4 0z"></path>
+            </svg>
+          </div>
+          <div class="grid-app-text">
+            <span class="grid-app-title">Auto Warm-Up</span>
+            <span class="grid-app-desc">Pemanasan akun alami anti-banned</span>
+          </div>
+        </button>
       </div>
     </section>
 
@@ -471,6 +483,92 @@
           <div class="empty-sessions-hint">Memuat sesi tersimpan...</div>
         </div>
       </div>
+    </section>
+
+    <!-- TAB 5: AUTO WARM-UP -->
+    <section id="view-warm-up" class="tab-view">
+      <div class="feature-header-bar">
+        <button class="btn-back" type="button" title="Kembali ke Layar Utama">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Kembali</span>
+        </button>
+        <h2 class="feature-title">Auto Warm-Up</h2>
+      </div>
+
+      <!-- Stats Panel Warm-Up -->
+      <div class="stats-panel">
+        <div class="stat-item">
+          <span id="warmUpTimer" class="stat-value">00:00</span>
+          <span class="stat-label">Waktu</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span id="warmUpScrolls" class="stat-value">0</span>
+          <span class="stat-label">Scrolls</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span id="warmUpLikes" class="stat-value">0</span>
+          <span class="stat-label">Likes/Reaksi</span>
+        </div>
+        <button id="btnStatClearWarmUp" class="btn-stat-reset" type="button" title="Reset statistik Warm-Up">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="progress-track"><div id="warmUpBar" class="progress-bar"></div></div>
+      <div id="warmUpStatusText" class="status-text">Siap untuk pemanasan akun.</div>
+
+      <!-- Parameter Form -->
+      <form id="warmUpForm" class="panel">
+        <span class="panel-heading">Pengaturan Pemanasan</span>
+        
+        <div class="field">
+          <label for="warmUpDuration">Durasi Pemanasan (Menit)</label>
+          <input id="warmUpDuration" type="number" min="1" max="60" value="3" />
+        </div>
+
+        <div class="field">
+          <label for="warmUpPace">Pola & Kecepatan Browsing</label>
+          <select id="warmUpPace">
+            <option value="relaxed">Santai (Banyak jeda membaca 5-9 detik)</option>
+            <option value="normal" selected>Normal (Jeda membaca 3-6 detik)</option>
+            <option value="active">Aktif (Scroll lebih lincah 2-4 detik)</option>
+          </select>
+        </div>
+
+        <label class="checkbox-row" for="warmUpAutoLike" style="margin-top: 6px;">
+          <input id="warmUpAutoLike" type="checkbox" checked />
+          <span>Berikan Like / Reaksi Acak pada Postingan Feed</span>
+        </label>
+
+        <div id="warmUpLikeConfig" class="grid-2" style="margin-top: 4px;">
+          <div class="field">
+            <label for="warmUpMaxLikes">Target Like Maksimal</label>
+            <input id="warmUpMaxLikes" type="number" min="1" max="15" value="3" />
+          </div>
+          <div class="field">
+            <label for="warmUpLikeChance">Peluang Like (%)</label>
+            <input id="warmUpLikeChance" type="number" min="10" max="100" step="5" value="35" />
+          </div>
+        </div>
+
+        <label class="checkbox-row" for="warmUpOpenComments" style="margin-top: 6px;">
+          <input id="warmUpOpenComments" type="checkbox" checked />
+          <span>Simulasi Intip / Baca Komentar Acak (Human-like)</span>
+        </label>
+      </form>
+
+      <div class="actions">
+        <button id="startWarmUpBtn" class="btn primary">Mulai Warm-Up</button>
+        <button id="stopWarmUpBtn" class="btn secondary" disabled>Berhenti</button>
+      </div>
+      <p class="footnote">Membuka beranda Facebook, mensimulasikan scrolling halus, jeda membaca, dan interaksi alami untuk memperkuat reputasi akun.</p>
     </section>
   </main>
   <script src="sidepanel.js"></script>

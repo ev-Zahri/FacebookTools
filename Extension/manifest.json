@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Facebook Tools",
-  "version": "1.3.0",
-  "description": "Popup tools untuk automation Facebook, AI reply komentar, session switcher, dan block gambar/video.",
+  "version": "1.4.0",
+  "description": "Popup tools untuk automation Facebook, AI reply komentar, session switcher, auto warm-up akun, dan block gambar/video.",
   "permissions": ["storage", "activeTab", "tabs", "scripting", "declarativeNetRequest", "cookies"],
   "host_permissions": [
     "https://*.facebook.com/*",

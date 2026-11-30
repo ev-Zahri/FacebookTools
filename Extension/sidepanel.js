@@ -67,6 +67,7 @@ async function refresh() {
 
   $("startBtn").disabled = !onFb;
   if ($("startCommentBtn")) $("startCommentBtn").disabled = !onFb;
+  if ($("startWarmUpBtn")) $("startWarmUpBtn").disabled = !onFb;
   if (!onFb) return;
 
   const res = await send({ type: "getStatus" });
@@ -83,6 +84,12 @@ async function refresh() {
     currentComment = resComment.state;
     if ($("commentDaily")) $("commentDaily").textContent = resComment.daily;
     renderCommentAutomation();
+  }
+
+  const resWarmUp = await send({ type: "getWarmUpStatus" });
+  if (resWarmUp && resWarmUp.state) {
+    currentWarmUp = resWarmUp.state;
+    renderWarmUpAutomation();
   }
 
   updateTemplateBadge();
@@ -132,6 +139,10 @@ chrome.runtime.onMessage.addListener((msg) => {
     currentComment = msg.state;
     renderCommentAutomation();
     refresh();
+  } else if (msg.type === "warmUpStatus") {
+    currentWarmUp = msg.state;
+    renderWarmUpAutomation();
+    refresh();
   }
 });
 
@@ -161,6 +172,9 @@ function switchTab(targetTab) {
   if (targetTab === "session-switcher") {
     renderSavedSessions();
     checkCurrentFacebookSession();
+  }
+  if (targetTab === "warm-up") {
+    refresh();
   }
 }
 
@@ -1659,6 +1673,116 @@ function initSessionSwitcherListeners() {
 }
 
 // ==========================================
+// 9. AUTO WARM-UP (Pemanasan Akun Anti-Banned)
+// ==========================================
+
+let currentWarmUp = null;
+const WARM_UP_FIELDS = [
+  "warmUpDuration",
+  "warmUpPace",
+  "warmUpAutoLike",
+  "warmUpMaxLikes",
+  "warmUpLikeChance",
+  "warmUpOpenComments",
+];
+
+function readWarmUpConfig() {
+  return {
+    duration: parseFloat($("warmUpDuration")?.value) || 3,
+    pace: $("warmUpPace")?.value || "normal",
+    autoLike: !!$("warmUpAutoLike")?.checked,
+    maxLikes: parseInt($("warmUpMaxLikes")?.value, 10) || 3,
+    likeChance: parseInt($("warmUpLikeChance")?.value, 10) || 35,
+    openComments: !!$("warmUpOpenComments")?.checked,
+  };
+}
+
+function renderWarmUpAutomation() {
+  if (!currentWarmUp) return;
+  const targetDurationMs =
+    currentWarmUp.durationMs || (parseFloat($("warmUpDuration")?.value) || 3) * 60000;
+  if ($("warmUpScrolls")) $("warmUpScrolls").textContent = currentWarmUp.scrolls || 0;
+  if ($("warmUpLikes")) $("warmUpLikes").textContent = currentWarmUp.likes || 0;
+  if ($("warmUpStatusText")) $("warmUpStatusText").textContent = currentWarmUp.message || "Siap.";
+
+  const elapsedMs =
+    currentWarmUp.startedAt && currentWarmUp.running ? Date.now() - currentWarmUp.startedAt : 0;
+  if ($("warmUpTimer")) {
+    $("warmUpTimer").textContent =
+      currentWarmUp.startedAt && currentWarmUp.running
+        ? fmt(elapsedMs)
+        : $("warmUpTimer").textContent;
+  }
+
+  const pct = targetDurationMs > 0 ? Math.min(100, (elapsedMs / targetDurationMs) * 100) : 0;
+  if ($("warmUpBar")) $("warmUpBar").style.width = pct + "%";
+
+  if ($("startWarmUpBtn")) $("startWarmUpBtn").disabled = currentWarmUp.running;
+  if ($("stopWarmUpBtn")) $("stopWarmUpBtn").disabled = !currentWarmUp.running;
+  WARM_UP_FIELDS.forEach((f) => {
+    if ($(f)) $(f).disabled = currentWarmUp.running;
+  });
+}
+
+function initWarmUpListeners() {
+  const autoLikeCheckbox = $("warmUpAutoLike");
+  const likeConfigBox = $("warmUpLikeConfig");
+  if (autoLikeCheckbox && likeConfigBox) {
+    autoLikeCheckbox.addEventListener("change", () => {
+      likeConfigBox.style.display = autoLikeCheckbox.checked ? "grid" : "none";
+    });
+  }
+
+  const startBtn = $("startWarmUpBtn");
+  if (startBtn) {
+    startBtn.onclick = async () => {
+      const config = readWarmUpConfig();
+      await chrome.storage.local.set({ warmUpConfig: config });
+
+      const tab = await activeTab();
+      const onFb = tab && /facebook\.com/.test(tab.url || "");
+      if (!onFb) {
+        if (confirm("Tab aktif bukan Facebook. Ingin membuka beranda Facebook sekarang?")) {
+          if (tab && tab.id) {
+            await chrome.tabs.update(tab.id, { url: "https://www.facebook.com/" });
+          } else {
+            await chrome.tabs.create({ url: "https://www.facebook.com/" });
+          }
+        }
+        return;
+      }
+
+      await send({ type: "startWarmUp", config });
+      setTimeout(refresh, 300);
+    };
+  }
+
+  const stopBtn = $("stopWarmUpBtn");
+  if (stopBtn) {
+    stopBtn.onclick = async () => {
+      await send({ type: "stopWarmUp" });
+      setTimeout(refresh, 300);
+    };
+  }
+
+  const clearBtn = $("btnStatClearWarmUp");
+  if (clearBtn) {
+    clearBtn.onclick = async () => {
+      const res = await send({ type: "clearWarmUpRecap" });
+      if (res && res.state) {
+        currentWarmUp = res.state;
+        renderWarmUpAutomation();
+      } else {
+        if ($("warmUpTimer")) $("warmUpTimer").textContent = "00:00";
+        if ($("warmUpScrolls")) $("warmUpScrolls").textContent = "0";
+        if ($("warmUpLikes")) $("warmUpLikes").textContent = "0";
+        if ($("warmUpBar")) $("warmUpBar").style.width = "0%";
+      }
+    };
+  }
+}
+
+// ==========================================
 // 6. INITIALIZATION
 // ==========================================
 
@@ -1681,6 +1805,7 @@ function initSessionSwitcherListeners() {
     blockMedia,
     activeNavTab,
     manualAiOpen,
+    warmUpConfig,
   } = await chrome.storage.local.get([
     "config",
     "commentConfig",
@@ -1699,6 +1824,7 @@ function initSessionSwitcherListeners() {
     "blockMedia",
     "activeNavTab",
     "manualAiOpen",
+    "warmUpConfig",
   ]);
 
   if (Array.isArray(storedCategories) && storedCategories.length) {
@@ -1726,8 +1852,21 @@ function initSessionSwitcherListeners() {
     }
   }
 
+  if (warmUpConfig) {
+    if (warmUpConfig.duration !== undefined && $("warmUpDuration")) $("warmUpDuration").value = warmUpConfig.duration;
+    if (warmUpConfig.pace !== undefined && $("warmUpPace")) $("warmUpPace").value = warmUpConfig.pace;
+    if (warmUpConfig.autoLike !== undefined && $("warmUpAutoLike")) {
+      $("warmUpAutoLike").checked = !!warmUpConfig.autoLike;
+      if ($("warmUpLikeConfig")) $("warmUpLikeConfig").style.display = warmUpConfig.autoLike ? "grid" : "none";
+    }
+    if (warmUpConfig.maxLikes !== undefined && $("warmUpMaxLikes")) $("warmUpMaxLikes").value = warmUpConfig.maxLikes;
+    if (warmUpConfig.likeChance !== undefined && $("warmUpLikeChance")) $("warmUpLikeChance").value = warmUpConfig.likeChance;
+    if (warmUpConfig.openComments !== undefined && $("warmUpOpenComments")) $("warmUpOpenComments").checked = !!warmUpConfig.openComments;
+  }
+
   renderMediaBlockerUI(!!blockMedia);
   initSessionSwitcherListeners();
+  initWarmUpListeners();
   switchTab(activeNavTab || "home");
   if (manualAiOpen && manualAiContent) {
     manualAiContent.classList.remove("hidden");
@@ -1755,5 +1894,6 @@ function initSessionSwitcherListeners() {
   timer = setInterval(() => {
     render();
     renderCommentAutomation();
+    renderWarmUpAutomation();
   }, 1000);
 })();

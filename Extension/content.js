@@ -478,6 +478,184 @@
     }
   }
 
+  // ==========================================
+  // 3. AUTO WARM-UP LOGIC
+  // ==========================================
+
+  const warmUpState = {
+    running: false,
+    phase: "idle", // idle | running | reading | scrolling | liking | done
+    startedAt: 0,
+    durationMs: 0,
+    scrolls: 0,
+    likes: 0,
+    message: "Siap untuk pemanasan akun.",
+    nextActionAt: 0,
+  };
+  let warmUpConfig = null;
+  let warmUpRunId = 0;
+
+  function publishWarmUp(message) {
+    if (message) warmUpState.message = message;
+    try {
+      chrome.runtime.sendMessage({ type: "warmUpStatus", state: { ...warmUpState } }, () => void chrome.runtime.lastError);
+    } catch (_) {}
+  }
+
+  function stopWarmUp(phase = "idle", msg = "Pemanasan selesai.") {
+    warmUpState.running = false;
+    warmUpState.phase = phase;
+    warmUpState.nextActionAt = 0;
+    publishWarmUp(msg);
+  }
+
+  async function warmUpInterruptibleSleep(ms, id) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (id !== warmUpRunId || !warmUpState.running) return false;
+      await sleep(150);
+    }
+    return id === warmUpRunId && warmUpState.running;
+  }
+
+  async function humanSmoothScroll(distance, steps = 14) {
+    const stepDist = distance / steps;
+    for (let i = 0; i < steps; i++) {
+      window.scrollBy(0, stepDist);
+      await sleep(rand(16, 36));
+    }
+  }
+
+  function findVisibleLikeButton() {
+    const candidates = [
+      ...document.querySelectorAll(
+        '[aria-label*="Suka" i][role="button"], [aria-label*="Like" i][role="button"], [aria-label*="Tanggapi" i][role="button"], [aria-label*="Beri tanggapan" i][role="button"], [aria-label*="React" i][role="button"]'
+      ),
+    ].filter((el) => {
+      if (!isVisible(el)) return false;
+      if (el.getAttribute("aria-pressed") === "true") return false;
+      if (el.dataset.wuLiked === "true") return false;
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 60 && rect.bottom <= window.innerHeight - 40;
+    });
+
+    return candidates.length ? candidates[Math.floor(Math.random() * candidates.length)] : null;
+  }
+
+  function findVisibleCommentButton() {
+    const candidates = [
+      ...document.querySelectorAll(
+        '[aria-label*="Tulis komentar" i][role="button"], [aria-label*="Komentar" i][role="button"], [aria-label*="Comment" i][role="button"], [aria-label*="Leave a comment" i][role="button"]'
+      ),
+    ].filter((el) => {
+      if (!isVisible(el)) return false;
+      if (el.dataset.wuViewed === "true") return false;
+      const rect = el.getBoundingClientRect();
+      return rect.top >= 80 && rect.bottom <= window.innerHeight - 60;
+    });
+
+    return candidates.length ? candidates[0] : null;
+  }
+
+  async function runWarmUp(cfg) {
+    warmUpConfig = cfg || {};
+    const id = ++warmUpRunId;
+    const durationMin = Math.max(1, Number(warmUpConfig.duration) || 3);
+    const durationMs = durationMin * 60 * 1000;
+
+    Object.assign(warmUpState, {
+      running: true,
+      phase: "running",
+      startedAt: Date.now(),
+      durationMs: durationMs,
+      scrolls: 0,
+      likes: 0,
+      message: "Memulai pemanasan akun...",
+    });
+    publishWarmUp("Memulai pemanasan akun...");
+
+    let paceMin = 3;
+    let paceMax = 6;
+    if (warmUpConfig.pace === "relaxed") {
+      paceMin = 5;
+      paceMax = 9;
+    } else if (warmUpConfig.pace === "active") {
+      paceMin = 2;
+      paceMax = 4;
+    }
+
+    const autoLike = warmUpConfig.autoLike !== false;
+    const maxLikes = Math.max(1, Number(warmUpConfig.maxLikes) || 3);
+    const likeChance = Math.max(0.05, Math.min(1, (Number(warmUpConfig.likeChance) || 35) / 100));
+    const openComments = !!warmUpConfig.openComments;
+
+    while (warmUpState.running && id === warmUpRunId) {
+      const elapsed = Date.now() - warmUpState.startedAt;
+      if (elapsed >= durationMs) {
+        return stopWarmUp("done", `Selesai! Pemanasan akun selesai (${durationMin} menit).`);
+      }
+
+      const remainingMin = Math.ceil((durationMs - elapsed) / 60000);
+
+      // 1. Scrolling bertahap
+      warmUpState.phase = "scrolling";
+      const scrollDistance = Math.floor(rand(260, 520));
+      await humanSmoothScroll(scrollDistance, 14);
+      warmUpState.scrolls++;
+      publishWarmUp(`Scrolling feed (${warmUpState.scrolls}x) · Sisa ~${remainingMin} mnt`);
+
+      if (id !== warmUpRunId || !warmUpState.running) return;
+
+      // Kemungkinan 18% scrolling naik sedikit (seperti re-reading)
+      if (Math.random() < 0.18 && window.scrollY > 300) {
+        await sleep(rand(600, 1200));
+        await humanSmoothScroll(-rand(80, 160), 8);
+        await sleep(rand(800, 1500));
+      }
+
+      // 2. Jeda membaca postingan
+      warmUpState.phase = "reading";
+      const readWait = rand(paceMin, paceMax) * 1000;
+      warmUpState.nextActionAt = Date.now() + readWait;
+      publishWarmUp("Membaca postingan beranda...");
+      if (!(await warmUpInterruptibleSleep(readWait, id))) return;
+
+      // 3. Like / Reaction acak jika memenuhi syarat
+      if (autoLike && warmUpState.likes < maxLikes && Math.random() < likeChance) {
+        const likeBtn = findVisibleLikeButton();
+        if (likeBtn) {
+          warmUpState.phase = "liking";
+          publishWarmUp("Memberikan like pada postingan feed...");
+          await sleep(rand(800, 1600));
+
+          likeBtn.dataset.wuLiked = "true";
+          realClick(likeBtn);
+          warmUpState.likes++;
+          publishWarmUp(`Menyukai postingan (${warmUpState.likes}/${maxLikes} like)`);
+
+          const postLikeWait = rand(1500, 3000);
+          if (!(await warmUpInterruptibleSleep(postLikeWait, id))) return;
+        }
+      }
+
+      // 4. Intip komentar acak
+      if (openComments && Math.random() < 0.22) {
+        const commentBtn = findVisibleCommentButton();
+        if (commentBtn) {
+          commentBtn.dataset.wuViewed = "true";
+          publishWarmUp("Melihat komentar postingan...");
+          realClick(commentBtn);
+
+          const commentReadWait = rand(3500, 6500);
+          if (!(await warmUpInterruptibleSleep(commentReadWait, id))) return;
+
+          await closeCommentSection();
+          await sleep(800);
+        }
+      }
+    }
+  }
+
   chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
     if (msg.type === "start") {
       if (!state.running) run(msg.config);
@@ -520,6 +698,25 @@
         }
         sendResponse({ ok: true, state: { ...commentState }, daily: 0 });
       });
+      return true;
+    } else if (msg.type === "startWarmUp") {
+      if (!warmUpState.running) runWarmUp(msg.config);
+      sendResponse({ ok: true });
+    } else if (msg.type === "stopWarmUp") {
+      warmUpRunId++;
+      stopWarmUp("idle", "Dihentikan oleh pengguna.");
+      sendResponse({ ok: true });
+    } else if (msg.type === "getWarmUpStatus") {
+      sendResponse({ ok: true, state: { ...warmUpState } });
+      return true;
+    } else if (msg.type === "clearWarmUpRecap") {
+      warmUpState.scrolls = 0;
+      warmUpState.likes = 0;
+      if (!warmUpState.running) {
+        warmUpState.startedAt = 0;
+        warmUpState.message = "Siap untuk pemanasan akun.";
+      }
+      sendResponse({ ok: true, state: { ...warmUpState } });
       return true;
     } else if (msg.type === "pauseMedia") {
       document.querySelectorAll("video, audio").forEach((m) => {
